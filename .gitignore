@@ -1,0 +1,7 @@
+/materials/
+/.local/
+/.codex/
+/.agents/skills/
+.env
+.env.*
+!.env.example

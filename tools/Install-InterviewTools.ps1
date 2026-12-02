@@ -21,15 +21,21 @@ foreach ($skill in Get-ChildItem -LiteralPath $source -Directory) {
 $configDir = Join-Path $root '.codex'
 $null = New-Item -ItemType Directory -Force -Path $configDir
 $config = Join-Path $configDir 'config.toml'
-if (-not (Test-Path -LiteralPath $config)) {
-    $text = @'
+$originalSettings = @'
 [mcp_servers.airwallex-docs]
 url = "https://mcp.sandbox.airwallex.com/docs"
 
 [mcp_servers.airwallex-dev]
 url = "https://mcp.sandbox.airwallex.com/developer"
 '@
-    [IO.File]::WriteAllText($config, $text + [Environment]::NewLine)
+$scope = 'scopes = ["r:awx_action:balances_view"]'
+$canUpdate = -not (Test-Path -LiteralPath $config)
+if (-not $canUpdate) {
+    $existing = [IO.File]::ReadAllText($config).Trim().Replace("`r`n", "`n")
+    $canUpdate = $existing -eq $originalSettings.Trim().Replace("`r`n", "`n")
+}
+if ($canUpdate) {
+    [IO.File]::WriteAllLines($config, @($originalSettings.TrimEnd(), $scope))
 }
 
 docker build --tag airwallex-interview-cli:0.5.2 (Join-Path $PSScriptRoot 'cli')

@@ -1,5 +1,17 @@
 # Airwallex interview workspace
 
+## Coastline live demo
+
+Run `.\Start-CoastlineDemo.ps1` in this folder to open the [local demo](http://localhost:8765). The launcher uses Python with pypdf and the signed order in the private materials folder. The existing Windows Python installation includes pypdf. The server listens on loopback and saves rehearsal state under Git-ignored `.local/coastline-demo`.
+
+Select **Target date** for a staged 30 November 2026 confirmation, then **3-week delay** for 21 December. The date picker accepts the panel’s own date. Both cards use the same revision. The AUD 190,000 milestone is due on 14 December or 4 January respectively, assuming same-day issue and payment on terms. **Signed order** opens the exact source. The separate signing instalment and GST are excluded from the displayed subtotal.
+
+**Connections → Connect a Demo Company** links the local app to Xero. Register a desktop PKCE app in [Xero developer apps](https://developer.xero.com/app/manage), set its redirect URI to `http://localhost:8765/xero/callback`, then enter its public client ID in Connections. Select a Xero Demo Company during consent. An Australian demo has AUD as its base currency. The app checks Xero’s organisation flag and AUD availability before every invoice write. Select **Sync current draft** after connecting. Each date change then updates the same draft, reads it back from Xero, and publishes the forecast only when the dates and line items match. A failed read-back keeps the prior revision visible and offers a retry. Before connecting, the invoice is labelled **Local preview**. [Xero desktop authorization](https://developer.xero.com/documentation/guides/oauth2/pkce-flow/) · [Xero draft invoices](https://developer.xero.com/documentation/api/accounting/invoices)
+
+The provider grants are invoice and contact management, organisation settings read, and offline access. The app uses them for the fictional Coastline contact and one unissued sales draft. Windows encrypts the saved OAuth session for the current OS user. **Connections → Read sandbox balances** calls the existing Airwallex sandbox CLI and timestamps the result. These seeded balances are independent of the CEO forecast.
+
+For the technical walkthrough, the reviewed contract-to-billing extraction maps page-one terms to two line items. The browser sends a staged written confirmation to a local event endpoint. Python calculates dates using calendar days, SQLite records each revision, and Xero supplies a distinct provider receipt when connected. The presentation runs locally and requires no external frontend assets.
+
 Open [the interview notes](materials/Interview%20notes.md) for the appointment, what the panel expects, and a guide to the case files. Both original email attachments and the six extracted files are in `materials/`.
 
 The Singapore account **Sandbox Business** is active. The project CLI and Developer MCP are signed in with permission to view balances. Both returned the same 46 cash-currency balances on 3 December.

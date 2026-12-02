@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#102d37" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/demo.css" />
+    <title>Coastline launch · Munia Labs</title>
+    <script defer src="/demo.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Munia Labs
+        </div>
+        <span class="workspace">Finance workspace</span>
+        <div class="top-actions">
+          <span class="sandbox-tag"><i></i>Interview sandbox</span>
+          <button type="button" class="top-button" id="connections">
+            <span aria-hidden="true">⚙</span> Connections
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <div class="crumb">Finance <span>/</span> Customer collections</div>
+          <h1>Coastline launch</h1>
+          <p>See how one go-live date changes the invoice and December’s collections forecast.</p>
+        </div>
+        <button class="source-link" id="terms" type="button">
+          <span class="file-icon" aria-hidden="true"></span> Signed order
+          <span aria-hidden="true">↗</span>
+        </button>
+      </section>
+      <section class="controls" aria-labelledby="control-title">
+        <div class="control-copy">
+          <div class="small-label">Milestone</div>
+          <h2 id="control-title">Written go-live confirmation</h2>
+          <span class="muted">Staged evidence from Munia’s delivery team</span>
+        </div>
+        <div class="date-actions">
+          <div class="date-control">
+            <label for="golive">Confirmed on</label
+            ><input type="date" id="golive" required disabled />
+          </div>
+          <div class="quick">
+            <button type="button" id="target" aria-pressed="false" disabled>Target date</button>
+            <button type="button" id="delayed" aria-pressed="false" disabled>3-week delay</button>
+          </div>
+        </div>
+      </section>
+      <div id="notice" class="notice" role="status" hidden>
+        <span id="notice-text"></span><button type="button" id="retry" hidden>Retry change</button>
+      </div>
+      <div class="cards" id="cards" aria-busy="true">
+        <section class="forecast" aria-labelledby="forecast-title">
+          <div class="card-kicker">
+            <span class="dot"></span> CEO forecast <span class="right">DEC 2026</span>
+          </div>
+          <h2 id="forecast-title">December collections</h2>
+          <div class="big-amount"><span>AUD</span> <strong id="dec-amount">—</strong></div>
+          <p class="amount-note">Coastline milestone due in December · before GST</p>
+          <div class="chart-head">
+            <h3>Due by month</h3>
+            <span>AUD</span>
+          </div>
+          <div id="bars" class="bars"></div>
+          <div class="forecast-note">
+            <span aria-hidden="true">↳</span>
+            <p id="forecast-story">Loading the signed terms…</p>
+          </div>
+        </section>
+        <section class="invoice" aria-labelledby="invoice-title">
+          <div class="card-kicker">
+            <span class="x-mark" aria-hidden="true">x</span> Accounting
+            <span id="draft-badge" class="badge right">Loading</span>
+          </div>
+          <h2 id="invoice-title">Xero invoice draft</h2>
+          <div id="customer" class="customer">Coastline Health</div>
+          <div class="invoice-dates">
+            <div><span>Invoice date</span><strong id="invoice-date">—</strong></div>
+            <div><span id="net-label">Due date</span><strong id="due-date">—</strong></div>
+          </div>
+          <table class="lines">
+            <thead>
+              <tr>
+                <th scope="col">Line item</th>
+                <th scope="col">AUD</th>
+              </tr>
+            </thead>
+            <tbody id="lines"></tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Subtotal before GST</th>
+                <td id="subtotal">—</td>
+              </tr>
+            </tfoot>
+          </table>
+          <div class="invoice-foot">
+            <span id="invoice-foot"></span
+            ><a id="xero-link" hidden target="_blank" rel="noopener noreferrer">Open in Xero ↗</a>
+          </div>
+        </section>
+      </div>
+      <section class="activity">
+        <div class="section-title">
+          <div>
+            <div class="small-label">Audit trail</div>
+            <h2>Milestone history</h2>
+          </div>
+          <span id="event-count" class="muted"></span>
+        </div>
+        <div class="history-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Revision</th>
+                <th>Go-live</th>
+                <th>Payment due</th>
+                <th>December forecast</th>
+                <th>Draft record</th>
+              </tr>
+            </thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>
+        Munia Labs <span>Fictional interview data · Singapore entity, AUD contract</span>
+      </footer>
+      <p class="sr" id="announcement" role="status" aria-live="polite"></p>
+    </main>
+    <dialog id="source-dialog" aria-labelledby="source-title">
+      <div class="dialog-head">
+        <div class="small-label">Contract evidence</div>
+        <button class="close" aria-label="Close contract evidence" type="button">×</button>
+      </div>
+      <h2 id="source-title">Coastline’s signed order</h2>
+      <p class="dialog-intro">
+        Munia’s written confirmation that the helpdesk integration is live in production triggers
+        the go-live invoice.
+      </p>
+      <dl id="terms-list" class="facts"></dl>
+      <p class="aside-note">
+        The panel controls the staged confirmation date. The forecast assumes that an invoice is
+        issued that day and paid on its due date. Cash received requires a separate receipt.
+      </p>
+      <a
+        class="action-link"
+        href="/source/coastline-order.pdf#page=1"
+        target="_blank"
+        rel="noopener"
+        >Open signed order · page 1 ↗</a
+      >
+    </dialog>
+    <dialog id="connection-dialog" aria-labelledby="connection-title">
+      <div class="dialog-head">
+        <div class="small-label">Interview sandbox</div>
+        <button class="close" type="button" aria-label="Close connections">×</button>
+      </div>
+      <h2 id="connection-title">Connections</h2>
+      <section class="integration">
+        <h3>Xero Demo Company</h3>
+        <p id="xero-status"></p>
+        <button id="sync" type="button" class="solid" hidden>Sync current draft</button>
+        <details id="setup">
+          <summary>Connect a Demo Company</summary>
+          <p>
+            Use a Xero desktop app with PKCE and select a Demo Company during consent. This app
+            checks Xero’s demo flag before writing the draft.
+          </p>
+          <label class="form-label" for="client">Public Xero client ID</label
+          ><input type="text" id="client" autocomplete="off" spellcheck="false" />
+          <div class="callback">Redirect URI <code>http://localhost:8765/xero/callback</code></div>
+          <div class="connect-actions">
+            <button id="authorize" class="solid" type="button">Connect with Xero ↗</button>
+            <a
+              href="https://developer.xero.com/app/manage"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Xero developer apps ↗</a
+            >
+          </div>
+        </details>
+      </section>
+      <section class="integration">
+        <h3>Airwallex sandbox wallet</h3>
+        <p id="balance-status">No balance read in this rehearsal.</p>
+        <div class="balance-pair" id="balance-pair"></div>
+        <p class="aside-note">
+          Seeded wallet balances are separate from Munia’s collections forecast.
+        </p>
+        <button id="balance" type="button" class="outline">Read sandbox balances</button>
+      </section>
+      <p class="connection-message" id="connection-message" role="status"></p>
+    </dialog>
+  </body>
+</html>

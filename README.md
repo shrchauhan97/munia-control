@@ -38,11 +38,11 @@ For the technical walkthrough, the reviewed contract-to-billing extraction maps 
 
 Open [the interview notes](materials/Interview%20notes.md) for the appointment, what the panel expects, and a guide to the case files. Both original email attachments and the six extracted files are in `materials/`.
 
-The Singapore account **Sandbox Business** is active. The project CLI and Developer MCP are signed in with permission to view balances. Both returned the same 46 cash-currency balances on 3 December.
+The interview uses the Singapore account **Sandbox Business**. The CLI and Developer MCP use separate OAuth grants. Each reported the same 46 cash-currency balances on 3 December using the original balance-view grants.
 
 ## Run the tools from PowerShell
 
-Open a terminal in this folder with Docker Desktop running. The Windows launcher runs the official Linux CLI in a local container. Its sandbox login persists in the Docker volume `airwallex-interview-sandbox-home`. The container receives no mounted case files. Pipe selected input to the CLI when a workflow needs it.
+Open a terminal in this folder with Docker Desktop running. The Windows launcher runs the official Linux CLI in a local container. Its sandbox login persists in the Docker volume `airwallex-interview-sandbox-home`. The container receives no mounted case files. For account-level commands the launcher selects **Sandbox Business** when it is the sole authorized account. If several accounts are authorized, use `auth accounts` and pass `--account-id` explicitly. Pipe selected input to the CLI when a workflow needs it.
 
 ```powershell
 .\airwallex.ps1 --version
@@ -55,15 +55,34 @@ To start terminal Codex here with the sandbox Developer MCP and Docs MCP availab
 ## Recheck before the interview
 
 1. Run `./airwallex.ps1 auth whoami` and check for `mode: sandbox` and `is_authenticated: true`. Run `./airwallex.ps1 balances get-current` to read the provider’s current values.
-2. Start `./codex-airwallex.ps1` and ask it to call the Airwallex Developer MCP tool `get_account_balances` with `account_type` set to `cash`. Check the five currencies below against the CLI output from the same session.
-3. If either login expires, renew that connection using its command below. Keep the terminal open while completing Airwallex consent in the browser. The CLI callback on this laptop uses `127.0.0.1:8421` and expires after five minutes.
+2. Run `./airwallex.ps1 auth accounts` to identify **Sandbox Business**. Start `./codex-airwallex.ps1` and call the Developer MCP tool `get_account_balances` with that `account_id` and `account_type` set to `cash`. Compare its results with the CLI in the same session.
+3. To renew a grant, run the corresponding command below. Keep the terminal open and select **Sandbox Business** during Airwallex consent. The CLI requests its native permissions unless you pass `--scope`. The MCP example repeats the 11 permissions tested on 6 December. You can change the list for another workflow. Re-running the installer migrates its old balance-only project setting. The CLI callback on this laptop uses `127.0.0.1:8421` and expires after five minutes.
 
 ```powershell
-.\airwallex.ps1 auth login --scope balance:read
-.\codex-airwallex.ps1 mcp login airwallex-dev --scopes r:awx_action:balances_view
+.\airwallex.ps1 auth login
+
+$sandboxScopes = @(
+    'r:awx_action:balances_view', 'r:awx_action:global_accounts_view', 'r:awx_action:conversions_view',
+    'r:awx_action:contact_management_view', 'w:awx_action:contact_management_edit',
+    'r:awx_action:issuing_cards_view', 'w:awx_action:issuing_cards_edit', 'r:awx_action:issuing_cardholders_view',
+    'r:org_action:billing.customer_view', 'r:org_action:billing.invoice_view', 'w:org_action:billing.invoice_edit'
+) -join ','
+.\codex-airwallex.ps1 mcp login airwallex-dev --scopes $sandboxScopes
 ```
 
 At verification, the available test balances were SGD 10,000,000 and USD 10,000,000. AUD, JPY and VND were zero. These are the sandbox opening figures. Use the supplied finance extract for Munia’s historical cash position.
+
+## Sandbox checks on 6 December 2026
+
+Airwallex confirmed the sandbox email and both OAuth connections. The native CLI requested 33 permissions. The Developer MCP exposed 35 tools with the 11 scopes above.
+
+| Capability | Observed in Sandbox Business |
+| --- | --- |
+| Accounts and FX | The CLI returned 46 currency balances, one global account, nine beneficiaries and an indicative USD/SGD rate. The MCP also read balances, payees, cards, global accounts, invoices and FX. |
+| Billing | The CLI created a test customer and an unsent AUD invoice. An independent read returned the same invoice and customer, with status `DRAFT`. |
+| Cards | The CLI issued a single-use virtual commercial card to a test delegate. A fresh read confirmed the SGD 1 lifetime cap and `INACTIVE` status after suspension. |
+| Beneficiary validation | The CLI accepted a complete existing UK sandbox payee. Removing the account identifiers from the same request returned HTTP 400 `validation_failed`. Fetching the local VND beneficiary schema also succeeded. |
+| Account and name verification | Airwallex’s published UK example returned HTTP 401 on both the CLI and Developer MCP. Neither returned a bank or name-match result. |
 
 ## Installed and checked on 3 December 2026
 

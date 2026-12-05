@@ -28,14 +28,14 @@ url = "https://mcp.sandbox.airwallex.com/docs"
 [mcp_servers.airwallex-dev]
 url = "https://mcp.sandbox.airwallex.com/developer"
 '@
-$scope = 'scopes = ["r:awx_action:balances_view"]'
-$canUpdate = -not (Test-Path -LiteralPath $config)
-if (-not $canUpdate) {
-    $existing = [IO.File]::ReadAllText($config).Trim().Replace("`r`n", "`n")
-    $canUpdate = $existing -eq $originalSettings.Trim().Replace("`r`n", "`n")
-}
-if ($canUpdate) {
-    [IO.File]::WriteAllLines($config, @($originalSettings.TrimEnd(), $scope))
+if (-not (Test-Path -LiteralPath $config)) {
+    [IO.File]::WriteAllText($config, $originalSettings.TrimEnd() + [Environment]::NewLine)
+} else {
+    # Remove only the balance scope emitted by the previous installer for this sandbox server.
+    $existing = [IO.File]::ReadAllText($config)
+    $legacy = '(?m)^(\[mcp_servers\.airwallex-dev\]\r?\nurl = "https://mcp\.sandbox\.airwallex\.com/developer"\r?\n)scopes = \["r:awx_action:balances_view"\](?:\r?\n|$)'
+    $updated = [regex]::Replace($existing, $legacy, '$1')
+    if ($updated -cne $existing) { [IO.File]::WriteAllText($config, $updated) }
 }
 
 docker build --tag airwallex-interview-cli:0.5.2 (Join-Path $PSScriptRoot 'cli')

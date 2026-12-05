@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#171c22"><meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,"><title>Munia Labs · Board rehearsal</title>
+  <link rel="stylesheet" href="/stage.css"><script defer src="/stage.js"></script>
+</head>
+<body>
+<main class="stage">
+  <header class="mast">
+    <div class="wordmark"><span class="symbol" aria-hidden="true"><i></i><i></i><i></i></span> Munia Labs</div>
+    <span class="mast-label">Board rehearsal</span>
+    <button class="text-btn" id="reset" type="button" hidden>Start again ↺</button>
+  </header>
+  <p id="status" role="status">Opening the finance ledger…</p>
+
+  <section id="vote" class="scene" hidden aria-labelledby="vote-heading">
+    <div class="lede">
+      <div class="eyebrow"><span class="point"></span> <time id="opening-date"></time></div>
+      <h1 id="vote-heading">Would you<br><em>release it?</em></h1>
+      <p>Finance has a contractor payment ready. You have the final say.</p>
+      <div class="actions">
+        <button type="button" class="primary" id="hold">Hold for review</button>
+        <button type="button" class="secondary" id="release">Release in rehearsal <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+    <div class="paper" aria-label="Recreated payment request">
+      <div class="paper-head"><span class="stamp">Payment request</span><span>Vietnam</span></div>
+      <p class="paper-amount"><span>VND</span><strong id="vote-amount"></strong></p>
+      <dl class="facts">
+        <div><dt>Recipient</dt><dd id="vote-payee"></dd></div>
+        <div><dt>Payment date</dt><dd id="vote-date"></dd></div>
+      </dl>
+      <details class="history"><summary>Check the earlier payments</summary><ul id="prior-history"></ul></details>
+    </div>
+  </section>
+
+  <section id="reveal" class="scene" hidden aria-labelledby="reveal-heading">
+    <div class="lede">
+      <div class="eyebrow"><span class="point"></span> The recorded outcome</div>
+      <h1 id="reveal-heading">Paid <em>twice.</em></h1>
+      <p id="reveal-vote"></p>
+      <p class="subtle" id="offset-note"></p>
+      <div class="actions"><button type="button" class="primary" id="test-rule">Test a rule on six months <span aria-hidden="true">→</span></button></div>
+    </div>
+    <div class="paper">
+      <div class="paper-head"><span class="stamp">Ledger evidence</span><span>VND</span></div>
+      <div class="receipt-line"><div><strong id="prior-day"></strong><small id="prior-source"></small></div><b id="prior-amount"></b></div>
+      <div class="receipt-line"><div><strong id="second-day"></strong><small id="second-source"></small></div><b id="second-amount"></b></div>
+      <div class="paper-foot" id="source-note"></div>
+    </div>
+  </section>
+
+  <section id="rule" class="scene" hidden aria-labelledby="rule-heading">
+    <div class="lede">
+      <div class="eyebrow"><span class="point"></span> April to September 2026</div>
+      <h1 id="rule-heading">What would<br>your rule <em>flag?</em></h1>
+      <p>Send a payment for review if the same contractor received the same VND amount within the previous <strong id="rule-days"></strong> days.</p>
+      <label class="range-label" for="days">Lookback in calendar days</label>
+      <input id="days" type="range" min="1" max="60" step="1" value="30">
+      <div class="range-ends"><span>1 day</span><span>60 days</span></div>
+      <div class="actions">
+        <button type="button" class="primary" id="optimize">Find the shortest window</button>
+        <button type="button" class="secondary" id="to-board">Draft board note <span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+    <div class="paper rule-paper">
+      <div class="paper-head"><span class="stamp">Replay result</span><span id="rule-total"></span></div>
+      <p class="result-total"><strong id="hold-count"></strong><span>for review</span></p>
+      <p class="result-note" id="duplicate-result"></p>
+      <p class="fit" id="fit-result" hidden></p>
+      <details class="history"><summary>Inspect the flagged payments</summary><ul id="flag-list"></ul></details>
+    </div>
+  </section>
+
+  <section id="board" class="board-scene" hidden aria-labelledby="board-heading">
+    <div class="eyebrow"><span class="point"></span> Draft for the board</div>
+    <h1 id="board-heading">The rule <em>you chose.</em></h1>
+    <p id="board-main" class="board-main"></p><p id="board-action" class="board-action"></p>
+    <div class="funding">
+      <div><h2 id="run-heading"></h2><p id="run-result"></p>
+        <small>Reuses September's five contractor amounts on the next scheduled date.</small></div>
+      <button type="button" class="secondary" id="wallet">Check Airwallex sandbox funding</button>
+      <p id="wallet-result" aria-live="polite"></p>
+    </div>
+    <div class="actions"><button type="button" class="primary" id="revise">Revise the rule</button>
+      <button type="button" class="secondary" id="copy">Copy board note</button></div>
+  </section>
+  <section id="answer" class="scene answer-scene" hidden aria-labelledby="answer-heading">
+    <div class="lede">
+      <div class="eyebrow"><span class="point"></span> From the room</div>
+      <h1 id="answer-heading"></h1>
+      <p id="answer-text"></p>
+      <div class="actions"><button type="button" class="secondary" id="answer-rule">Return to the rule <span aria-hidden="true">→</span></button></div>
+    </div>
+    <div class="paper"><div class="paper-head"><span class="stamp">Source rows</span><span>VND</span></div>
+      <div id="answer-evidence"></div>
+    </div>
+  </section>
+
+  <footer>
+    <span id="period">Munia finance extract · Apr–Sep 2026</span>
+    <span>Fictional case · local rehearsal</span>
+  </footer>
+</main>
+</body>
+</html>

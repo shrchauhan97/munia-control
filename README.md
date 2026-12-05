@@ -1,5 +1,29 @@
 # Airwallex interview workspace
 
+## Live board rehearsal
+
+Open the [projector](http://127.0.0.1:8772/) and give the panel the 30 July contractor decision. To start the projector from the Airwallex folder, run the command below and keep that terminal open. It uses the private finance extract and the installed Python with openpyxl.
+
+```powershell
+& "$env:LOCALAPPDATA/Python/bin/python.exe" -B .\boardroom\replay.py serve
+```
+
+The opening recreates a payment request from a recorded payment. The panel can inspect earlier payments before voting. The next scene reveals the original outcome and the August correction. The replay tests a lookback against earlier recorded payments for the same contractor, currency and amount. Each of the 30 positive contractor payments is evaluated independently. An entry flagged for review needs its underlying invoice checked. The bank history supplies no counterfactual savings figure.
+
+For an unscripted question, keep this project open in a second, signed-in Codex window. Dictate the panel's question to that session. Ask it to read the actual contractor rows, calculate the answer and project it. The projector listens on loopback and updates when the presenter or the agent uses the controls below. The browser works with the on-screen controls on its own. The agent operates through the second session.
+
+| Controller command after `replay.py` | Effect on the projector |
+| --- | --- |
+| `inspect` | Read the current result and source row numbers. |
+| `rule 30` | Project the result for any lookback from 1 to 60 calendar days. |
+| `find` | Search those windows and show the shortest one that flags just the documented July duplicate on this sample. |
+| `publish --question "…" --answer "…" --rows 25 29 32` | Project a new answer written in the room alongside the cited contractor rows from the original workbook. The app checks that the cited rows exist and displays them verbatim. The presenter reviews the interpretation. |
+| `board` | Draft the board note from the rule currently on screen. |
+| `wallet` | On the board note, compare the staged October run with a fresh VND balance read from the Airwallex sandbox. Start Docker and the existing balance service with `.\Start-CoastlineDemo.ps1 -NoBrowser` to use this step. |
+| `reset` | Return to the opening payment request. |
+
+The board note applies the panel's rule to a hypothetical 28 October run using September's five amounts. The balance button reads the real sandbox on the day of the rehearsal. The forecast and the sandbox have different dates and accounts. Operator and agent commands change only this rehearsal.
+
 ## Coastline live demo
 
 Run `.\Start-CoastlineDemo.ps1` in this folder to open the [local demo](http://localhost:8765). The launcher uses Python with pypdf and the signed order in the private materials folder. The existing Windows Python installation includes pypdf. The server listens on loopback and saves rehearsal state under Git-ignored `.local/coastline-demo`.

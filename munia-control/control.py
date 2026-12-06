@@ -97,6 +97,7 @@ class Control:
         self.pending = {}
         self._view = None
         self._sandbox = None
+        self._cleaning = set()
         self.addons = {}
         if seed and not self.store.messages():
             self.seed()
@@ -802,13 +803,15 @@ class Control:
     # --- reset
     def reset(self, role="presenter"):
         """New run: policy, staged inputs and receipts clear; the audit log keeps everything."""
-        stale = [o for o in self.store.objects() if o["kind"] in ("invoice", "card")]
+        stale = [o for o in self.store.objects()
+                 if o["kind"] in ("invoice", "card") and o["awx_id"] not in self._cleaning]
         epoch = self.store.reset(role if role in engine.ROLES else "presenter")
         self.pending.clear()
         self._view = None
         self.seed()
         self.changed("reset")
         if stale and not self.awx.offline:
+            self._cleaning.update(o["awx_id"] for o in stale)  # a second reset must not tidy these again
             threading.Thread(target=self.cleanup, args=(stale,), daemon=True).start()
         return {"ok": True, "epoch": epoch}
 
@@ -824,6 +827,7 @@ class Control:
                                      confirm=True, account=True)
             if done["ok"]:
                 self.store.forget(obj["ref"], obj["awx_id"])  # a new run may already hold this ref
+            self._cleaning.discard(obj["awx_id"])
         self._sandbox = None
         self.changed("sandbox")
 

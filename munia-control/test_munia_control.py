@@ -288,6 +288,8 @@ def test_hard_gate_wording_is_exact():
 # ------------------------------------------- the control center, with a fake CLI
 
 import sqlite3  # noqa: E402
+import threading  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 import addons  # noqa: E402
 import agent  # noqa: E402
@@ -531,6 +533,20 @@ def test_reset_cleans_up_what_the_run_created(control, cli):
     control.act("cfo", "finalize_invoice", "hoshino_q1", confirm=True)
     control.cleanup([entry for entry in control.store.objects() if entry["kind"] == "invoice"])
     assert len(cli.confirmed("invoices delete")) == 1 and len(cli.confirmed("invoices void")) == 1  # an issued invoice is voided
+
+
+@pack_present
+def test_a_second_reset_does_not_repeat_the_clean_up(control, cli, monkeypatch):
+    control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
+    passes = []
+    monkeypatch.setattr(threading, "Thread",
+                        lambda target, args, daemon: SimpleNamespace(start=lambda: passes.append((target, args))))
+    control.reset()
+    control.reset()  # pressed again while the first clean-up is still running
+    assert len(passes) == 1
+    target, args = passes[0]
+    target(*args)
+    assert len(cli.confirmed("invoices delete")) == 1 and not control._cleaning
 
 
 @pack_present

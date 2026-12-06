@@ -664,7 +664,7 @@
     S.sheet = { itemId: null, action: { key: 'reset' }, phase: 'preview', receipt: null, problem: '', preview: {
       kind: 'reset', title: 'Reset the demo run', confirm_label: 'Reset',
       steps: ['Clear this run’s messages, staged inputs, limit changes and receipts',
-        'Close the sandbox cards and remove the draft invoices this run created',
+        'Close the cards this run issued in the sandbox, delete its draft invoices and void the finalised ones',
         'Keep every row of the audit log'] } };
     renderSheet(true);
   }
@@ -1242,7 +1242,7 @@
           h('li', null, 'The channel agent matches each message to an intent by rule in this build, so the same question always gets the same answer.'),
           h('li', null, 'The role switcher stands in for single sign-on. Roles are checked on the server for every action, and every refusal is written to the audit log.'),
           h('li', null, 'Writes go to the sandbox in three steps: preview with a real dry run, confirm, then a receipt with the Airwallex ID and the request ID.'),
-          h('li', null, 'Payouts and currency conversion are refused for every role. A person does those in the Airwallex Dashboard. Rate locks are refused too: Airwallex offers them nowhere.'),
+          h('li', null, 'Payouts and currency conversion are refused for every role. A person does those in the Airwallex Dashboard. A rate lock is refused too: it is not available through AgentOS or on the Dashboard.'),
           h('li', null, 'If Docker or the network drops, reads fall back to the last live snapshot and say so. Writes are never replayed or invented.'))));
   }
 
@@ -1311,7 +1311,7 @@
       h('div.cols3', null,
         h('div', null, h('h3', null, 'Written to Airwallex'), h('p', null, 'Cards, cardholders, billing customers, products and invoices are created in the Singapore sandbox through the Airwallex CLI. Each receipt carries the Airwallex ID and the request ID.')),
         h('div', null, h('h3', null, 'Calculated, not generated'), h('p', null, 'Every figure comes from code reading the data pack, with the row or page beside it. Roles are checked on the server and every refusal is logged.')),
-        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts and currency conversion are refused for every role. A person releases money in the Airwallex Dashboard. Rate locks are offered nowhere.'))),
+        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts and currency conversion are refused for every role. A person releases money in the Airwallex Dashboard. A rate lock is not available through AgentOS or on the Dashboard.'))),
       h('div.statebar', null, h('span.state', null, h('span.mk.human'), `${d.audit.length} audit entries so far`),
         h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
     const why = () => h('div.slide', null,

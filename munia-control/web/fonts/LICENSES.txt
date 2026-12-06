@@ -1,0 +1,7 @@
+Fonts in this folder are served locally so the page makes no external request.
+
+Geist and Geist Mono: Copyright (c) 2023 Vercel, in collaboration with basement.studio.
+Licensed under the SIL Open Font License, Version 1.1. https://openfontlicense.org
+
+Figtree: Copyright (c) 2022 The Figtree Project Authors (Erik Kennedy).
+Licensed under the SIL Open Font License, Version 1.1. https://openfontlicense.org

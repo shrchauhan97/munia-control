@@ -1,0 +1,1324 @@
+(() => {
+  'use strict';
+
+  // ------------------------------------------------------------------ dom
+  const SVG = 'http://www.w3.org/2000/svg';
+  const $ = (selector, root = document) => root.querySelector(selector);
+
+  function add(el, kids) {
+    for (const kid of kids) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      if (Array.isArray(kid)) add(el, kid);
+      else el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  function put(el, props, kids) {
+    for (const [key, value] of Object.entries(props || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+      else if (key === 'data') Object.assign(el.dataset, value);
+      else if (key === 'css') for (const [name, v] of Object.entries(value)) el.style.setProperty(name, v);
+      else if (key === 'value' || key === 'checked' || key === 'disabled' || key === 'inert') el[key] = value;
+      else el.setAttribute(key, value === true ? '' : value);
+    }
+    return add(el, kids);
+  }
+
+  function h(spec, props, ...kids) {
+    const [tag, ...classes] = spec.split('.');
+    const el = document.createElement(tag || 'div');
+    if (classes.length) el.className = classes.join(' ');
+    return put(el, props, kids);
+  }
+
+  const s = (tag, props, ...kids) => put(document.createElementNS(SVG, tag), props, kids);
+
+  // --------------------------------------------------------------- format
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const WHOLE = new Set(['JPY', 'VND']);
+
+  function num(value, places) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value ?? '');
+    const dp = places === undefined ? (Number.isInteger(n) ? 0 : 2) : places;
+    return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  }
+  const money = (currency, value, places) => `${currency} ${num(value, places !== undefined ? places : (WHOLE.has(currency) ? 0 : undefined))}`;
+  const signed = (value, places) => (Number(value) < 0 ? '−' : '+') + num(Math.abs(Number(value)), places);
+
+  function dmy(iso) {
+    if (!iso) return '';
+    const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    return `${d} ${MONTHS[m - 1]} ${y}`;
+  }
+  function monthName(ym) {
+    const [y, m] = String(ym).split('-').map(Number);
+    return `${MONTHS[m - 1]} ${y}`;
+  }
+  function clock(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+  function stamp(iso) {
+    if (!iso) return 'not yet';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso) : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${clock(iso)}`;
+  }
+  const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)} s`;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function debounce(fn, wait) {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), wait);
+    };
+  }
+
+  // ---------------------------------------------------------------- state
+  const saved = (() => {
+    try { return JSON.parse(localStorage.getItem('munia-control') || '{}'); } catch { return {}; }
+  })();
+  const S = {
+    data: null, sandbox: null, sandboxBusy: false,
+    tab: saved.tab || 'findings', mode: saved.mode || 'finding', role: saved.role || 'ceo',
+    open: new Set(saved.open || []), strips: {}, draft: {}, dragging: false, renderedTab: null,
+    seen: new Set(), queue: [], draining: false, serverTyping: false, lastRole: null, epoch: null, first: true,
+    sheet: null, drawer: null, present: null, auditFilter: 'all', el: {},
+  };
+
+  // A link can open a given view: #tab=board, #role=cfo, #open=T2,T5, #mode=lane, #present=3
+  new URLSearchParams(location.hash.slice(1)).forEach((value, key) => {
+    if (key === 'tab' && ['findings', 'board', 'sandbox', 'audit'].includes(value)) S.tab = value;
+    if (key === 'mode' && ['finding', 'lane'].includes(value)) S.mode = value;
+    if (key === 'role' && ['ceo', 'cfo', 'cto', 'priya', 'ops'].includes(value)) S.role = value;
+    if (key === 'open') S.open = new Set(value.split(',').filter(Boolean));
+    if (key === 'present' && /^\d+$/.test(value)) S.present = Number(value);
+  });
+
+  function persist() {
+    try {
+      localStorage.setItem('munia-control', JSON.stringify({ tab: S.tab, mode: S.mode, role: S.role, open: [...S.open] }));
+    } catch { /* private mode: nothing to keep */ }
+  }
+
+  const SHORT = { ceo: 'CEO', cfo: 'CFO', cto: 'CTO', priya: 'PR', ops: 'OPS', agent: 'AO' };
+  const handle = (role) => (S.data.roles[role] ? S.data.roles[role].handle : '@AgentOS');
+  const can = (permission) => (S.data.permissions[permission] || []).includes(S.role);
+
+  // ------------------------------------------------------------------ api
+  async function api(path, body) {
+    const options = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined;
+    try {
+      const response = await fetch(path, options);
+      let data = null;
+      try { data = await response.json(); } catch { data = null; }
+      return { status: response.status, data };
+    } catch {
+      return { status: 0, data: { message: 'The control center is not answering. Is the server still running?' } };
+    }
+  }
+  const act = (action, item, params, confirm) => api('/api/action', { role: S.role, action, item, params: params || null, confirm: !!confirm });
+
+  async function load() {
+    const { status, data } = await api('/api/state');
+    if (status !== 200 || !data) return;
+    S.data = data;
+    render();
+  }
+
+  async function loadSandbox(refresh) {
+    if (S.sandboxBusy) return;
+    S.sandboxBusy = true;
+    if (S.tab === 'sandbox') renderWork();
+    const { status, data } = await api('/api/sandbox' + (refresh ? '?refresh=1' : ''));
+    S.sandboxBusy = false;
+    if (status === 200) S.sandbox = data;
+    if (S.tab === 'sandbox') renderWork();
+  }
+
+  function connect() {
+    const stream = new EventSource('/api/stream');
+    const refresh = debounce(load, 50);
+    ['hello', 'state', 'message', 'reset'].forEach((kind) => stream.addEventListener(kind, refresh));
+    stream.addEventListener('sandbox', () => {
+      refresh();
+      if (S.tab === 'sandbox' && !S.sandboxBusy) loadSandbox(false);
+      else S.sandbox = null;
+    });
+    stream.addEventListener('typing', (event) => {
+      try { S.serverTyping = !!JSON.parse(event.data).on; } catch { S.serverTyping = false; }
+      typing(S.serverTyping && !S.queue.length);
+    });
+  }
+
+  // --------------------------------------------------------------- render
+  function render() {
+    const d = S.data;
+    if (!d) return;
+    if (S.epoch !== d.epoch) {
+      S.epoch = d.epoch;
+      S.seen.clear();
+      S.queue.length = 0;
+      S.strips = {};
+      S.draft = {};
+      S.first = true;
+      S.lastRole = null;
+      S.el.msgs.replaceChildren(S.el.typing);
+    }
+    renderTop();
+    if (!S.dragging) renderWork();
+    syncRoom();
+    if (S.present !== null) renderPresent();
+  }
+
+  function setTab(tab) {
+    S.tab = tab;
+    persist();
+    renderTop();
+    renderWork();
+    if (tab === 'sandbox' && !S.sandbox) loadSandbox(false);
+    $('#work').focus({ preventScroll: true });
+  }
+
+  function setRole(role) {
+    S.role = role;
+    S.strips = {};
+    persist();
+    renderRoomHead();
+    renderWork();
+    rebuildMessages();
+    S.el.input.placeholder = `Message #finance-ops as ${handle(role)}`;
+  }
+
+  // ------------------------------------------------------------------ top
+  function renderTop() {
+    const d = S.data;
+    const awx = d.meta.awx;
+    const tabs = [['findings', 'Findings', d.summary.count], ['board', 'Board', null], ['sandbox', 'Sandbox', null], ['audit', 'Audit', d.audit.length || null]];
+    const status = awx.mode === 'live' ? ['live', 'Airwallex sandbox, live']
+      : awx.mode === 'cached' ? ['cached', `Cached snapshot, ${stamp(awx.snapshot_at)}`]
+        : ['offline', awx.snapshot_at ? `Offline rehearsal, snapshot of ${stamp(awx.snapshot_at)}` : 'Offline rehearsal'];
+    $('#top').replaceChildren(
+      h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia'), h('span', null, 'Finance control center')),
+      h('nav.tabs', { role: 'tablist', 'aria-label': 'Views' }, tabs.map(([key, label, count]) => h('button.tab', {
+        role: 'tab', 'aria-selected': String(S.tab === key), onclick: () => setTab(key),
+      }, label, count ? h('span.count', null, count) : null))),
+      h('div.top-right', null,
+        h('button.status', { title: awx.error || `Account ${awx.account}`, onclick: () => setTab('sandbox') }, h('span.mk.' + status[0]), status[1]),
+        h('button.btn.small', { onclick: () => openPresent(0) }, 'Present'),
+        h('button.btn.small.quiet', { onclick: askReset }, 'Reset')));
+  }
+
+  // ----------------------------------------------------------------- work
+  function renderWork() {
+    if (!S.data) return;
+    const work = $('#work');
+    const top = work.scrollTop;
+    const active = document.activeElement;
+    const focusKey = active && work.contains(active) && active.dataset ? active.dataset.focus : null;
+    const caret = focusKey && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+    const view = ({ findings: viewFindings, board: viewBoard, sandbox: viewSandbox, audit: viewAudit })[S.tab]();
+    const entering = S.renderedTab !== S.tab;
+    if (entering) view.classList.add('enter');
+    work.replaceChildren(view);
+    work.scrollTop = entering ? 0 : top;
+    S.renderedTab = S.tab;
+    if (focusKey) {
+      const again = work.querySelector(`[data-focus="${focusKey}"]`);
+      if (again) {
+        again.focus({ preventScroll: true });
+        if (caret !== null) { try { again.setSelectionRange(caret, caret); } catch { /* not a text field */ } }
+      }
+    }
+  }
+
+  const stateEl = (tone, word) => h('span.state', null, h('span.mk.' + (tone || 'offline')), word);
+  const ticks = () => ['tl', 'tr', 'bl', 'br'].map((corner) => h('i.tk.' + corner));
+
+  function citeEl(cite, label) {
+    if (!cite) return null;
+    if (cite.kind !== 'sheet' && cite.kind !== 'pdf') return h('span.muted', null, label || cite.label);
+    return h('button.cite', { type: 'button', onclick: (event) => { event.stopPropagation(); openCite(cite); } }, label || cite.label);
+  }
+
+  function table(cols, rows, foot) {
+    const cell = (tag, i, content) => h(tag + (cols[i] && cols[i].r ? '.r' : ''), null, content);
+    return h('table.tbl', null,
+      h('thead', null, h('tr', null, cols.map((c, i) => cell('th', i, c.label !== undefined ? c.label : c)))),
+      h('tbody', null, rows.map((row) => h('tr', null, row.map((content, i) => cell('td', i, content))))),
+      foot ? h('tfoot', null, h('tr', null, foot.map((content, i) => cell('td', i, content)))) : null);
+  }
+
+  // ------------------------------------------------------------- findings
+  function viewFindings() {
+    const d = S.data;
+    const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
+    return h('div.view', null,
+      h('div.view-head', null,
+        h('div', null,
+          h('h1', null, 'Seven traps in Munia’s finance data'),
+          h('p', null, `Each with its evidence, what it means for the CEO, and the control the CFO gets. Data pack extract of ${dmy(d.meta.as_of)}.`)),
+        h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By finding'), seg('lane', 'By lane'))),
+      h('div.figs', null, d.summary.figures.map((f) => h('button.fig', { onclick: () => openFinding(f.finding) },
+        h('span.lab', null, f.label), h('span.val', null, f.value), h('span.note', null, f.note)))),
+      S.mode === 'finding' ? h('div.ticks', null, ticks(), d.findings.map(findingRow)) : lanesView(d));
+  }
+
+  function openFinding(id) {
+    S.present = null;
+    renderPresent();
+    S.tab = 'findings';
+    S.mode = 'finding';
+    S.open.add(id);
+    persist();
+    renderTop();
+    renderWork();
+    const row = document.getElementById('finding-' + id);
+    if (row) row.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  function findingRow(f) {
+    const open = S.open.has(f.id);
+    const fold = h('div.fold', { inert: !open }, h('div', null, findingBody(f)));
+    const row = h('div.finding', { id: 'finding-' + f.id, data: { open: String(open) } },
+      h('button.finding-row', {
+        'aria-expanded': String(open),
+        onclick: (event) => {
+          const now = !S.open.has(f.id);
+          if (now) S.open.add(f.id); else S.open.delete(f.id);
+          persist();
+          row.dataset.open = String(now);
+          fold.inert = !now;
+          event.currentTarget.setAttribute('aria-expanded', String(now));
+        },
+      },
+      h('span.n', null, String(f.n).padStart(2, '0')),
+      h('span.what', null, h('b', null, f.title), h('span', null, f.subject)),
+      h('span.figure', null, h('b', null, f.figure.value), h('span', null, f.figure.note)),
+      stateEl(f.state.tone, f.state.word),
+      s('svg', { class: 'chev', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        s('path', { d: 'M6 3.5 10.5 8 6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))),
+      fold);
+    return row;
+  }
+
+  function findingBody(f) {
+    const d = S.data;
+    const items = f.items.map((id) => d.items.find((entry) => entry.id === id)).filter(Boolean);
+    const tool = TOOLS[f.id] ? TOOLS[f.id](f, d) : null;
+    return h('div.finding-body', null,
+      h('div.lenses', null,
+        h('div', null, h('h3', null, 'What the data shows'),
+          h('ul.evidence', null, f.evidence.map((e) => h('li', null, e.text, ' ', citeEl(e.cite))))),
+        h('div.reads', null,
+          h('div.read', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
+          h('div.read.cfo', null, h('h3', null, 'Control for the CFO'), h('p', null, f.cfo)))),
+      tool,
+      items.length ? h('div.queue', null, h('h3', null, 'Release queue'), items.map(itemRow)) : null,
+      h('div.askrow', null,
+        h('button.btn.small', { onclick: () => send(f.ask) }, 'Ask in #finance-ops'),
+        h('span', null, `“${f.ask}” as ${handle(S.role)}`)));
+  }
+
+  // Held items with no button of their own still get one, so the refusal can be shown live.
+  const TRY = {
+    orchard: { key: 'stage_invoice', label: 'Try to invoice', permission: 'stage_invoice' },
+    nishikawa_po: { key: 'finalize_invoice', label: 'Try to finalise', permission: 'finalize_invoice' },
+  };
+
+  function actionButton(item, action, lead) {
+    const strong = lead && can(action.permission) && !action.key.startsWith('request_') && action !== TRY[item.id];
+    return h('button.btn.small' + (strong ? '.primary' : ''), { onclick: (event) => runAction(event.currentTarget, item.id, action) }, action.label);
+  }
+
+  function itemRow(item) {
+    const strip = S.strips[item.id];
+    const actions = [];
+    if (item.action) actions.push(actionButton(item, item.action, true));
+    (item.more || []).forEach((action) => actions.push(actionButton(item, action, false)));
+    if (!item.action && TRY[item.id]) actions.push(actionButton(item, TRY[item.id], false));
+    const receipt = item.receipt;
+    return h('div.item', { id: 'item-' + item.id },
+      h('div.main', null, h('b', null, item.title), h('span', null, item.reason),
+        h('span', null, item.sub, item.sub && item.cite ? ' · ' : null, citeEl(item.cite))),
+      h('div.amt', null, item.amount ? [money(item.amount.currency, item.amount.value), item.amount.per ? h('small', null, 'a ' + item.amount.per) : null] : null),
+      stateEl(item.lane, item.state),
+      h('div.acts', null, actions),
+      receipt ? h('div.strip' + (receipt.mode === 'live' ? '.pos' : ''), null,
+        h('b', null, receipt.state), h('span', null, receipt.id ? h('span.mono', null, receipt.id) : 'Nothing was sent to Airwallex.'),
+        h('button.cite', { onclick: () => openReceipt(receipt) }, 'View receipt')) : null,
+      strip ? stripEl(strip) : null);
+  }
+
+  const stripEl = (strip) => h('div.strip' + (strip.tone ? '.' + strip.tone : ''), { role: 'status' },
+    h('b', null, strip.label), h('span', null, strip.text), strip.audit ? h('span.mono', null, `audit #${strip.audit}`) : null);
+
+  function lanesView(d) {
+    const groups = [
+      ['ready', 'Ready', (i) => i.lane === 'ready', 'Nothing is waiting to be staged.'],
+      ['held', 'Held', (i) => i.lane === 'held' || i.lane === 'blocked', 'Nothing is held.'],
+      ['human', 'Human release only', (i) => i.lane === 'human', 'Nothing is waiting on a person.'],
+      ['done', 'Done in this run', (i) => i.lane === 'done', 'Nothing has been released in this run yet.'],
+    ];
+    return h('div', null, groups.map(([tone, label, test, empty]) => {
+      const rows = d.items.filter(test);
+      return h('section.lane', null,
+        h('header', null, h('span.mk.' + tone), label, h('span', null, rows.length)),
+        rows.length ? rows.map(itemRow) : h('div.empty', null, empty));
+    }));
+  }
+
+  // ------------------------------------------------- tools inside findings
+  function barChart(series, cap, currency) {
+    const over = series.filter((p) => p.over > 0).length;
+    const max = Math.max(cap, ...series.map((p) => p.total)) * (over ? 1.24 : 1.1) || 1;
+    const part = (value) => `${(value / max) * 100}%`;
+    return h('div.bars', { role: 'img', 'aria-label': `Monthly spend against a limit of ${money(currency, cap)}. ${over} of ${series.length} months are over.` },
+      h('div.plot', null,
+        h('div.capline', { css: { bottom: part(cap) } }),
+        series.map((p) => h('div.col', null, h('div.bar' + (p.over > 0 ? '.over' : ''), { css: { height: part(p.total) } },
+          p.over > 0 ? h('span', null, num(p.total, 0)) : null)))),
+      h('div.axis', null, series.map((p) => h('span', null, MONTHS[Number(String(p.month).slice(5, 7)) - 1]))));
+  }
+
+  function compare(rows) {
+    const max = Math.max(...rows.map((r) => r.value)) || 1;
+    return h('div.cmp', null, rows.map((r) => h('div.row', null,
+      h('span', null, r.label),
+      h('div.track', null, h('div.fill' + (r.striped ? '.striped' : ''), { css: { width: `${Math.max(0.5, (r.value / max) * 100)}%` } })),
+      h('span.v', null, r.text))));
+  }
+
+  const TOOLS = {
+    T2(f, d) {
+      const sc = f.scenarios;
+      const december = d.board.coastline.december;
+      const verdict = (when) => (when.month === december
+        ? h('div.note', null, h('span.mk.ready'), 'Lands in December')
+        : h('div.note', null, h('span.mk.held'), `Lands in ${monthName(when.month)}`));
+      return h('div.tool', null, h('h3', null, 'When the AUD 190,000 falls due'),
+        h('div.scn', null,
+          h('div', { data: { on: 'false' } }, h('div.lab', null, `Go-live confirmed ${dmy(sc.target.confirmed)}`), h('div.val', null, `Due ${dmy(sc.target.due)}`), verdict(sc.target)),
+          h('div', { data: { on: 'false' } }, h('div.lab', null, `Slips three weeks to ${dmy(sc.slip.confirmed)}`), h('div.val', null, `Due ${dmy(sc.slip.due)}`), verdict(sc.slip)),
+          sc.confirmed
+            ? h('div', { data: { on: 'true' } }, h('div.lab', null, `Confirmed in writing, ${dmy(sc.confirmed.confirmed)}`), h('div.val', null, `Due ${dmy(sc.confirmed.due)}`), verdict(sc.confirmed))
+            : h('div', { data: { on: 'false' } }, h('div.lab', null, 'Last day to confirm and still land in December'), h('div.val', null, dmy(sc.latest_for_december)),
+              h('div.note', null, `Net ${d.board.coastline.net_days} days from the confirmation`))),
+        h('p.hint', null, 'Dates are calculated from the signed order form. Nothing is invoiced until Ops posts the confirmation.'));
+    },
+
+    T3(f) {
+      const hs = f.hoshino;
+      const MAX = 250000;
+      const readout = h('output', null, num(hs.usage));
+      const over = h('div.val', null, num(hs.overage_units));
+      const fee = h('div.val', null, money('JPY', hs.overage));
+      const post = async (value, done) => {
+        const { status, data } = await act('set_usage', null, { value });
+        if (status === 200 && data.hoshino) {
+          over.textContent = num(data.hoshino.overage_units);
+          fee.textContent = money('JPY', data.hoshino.overage);
+        }
+        if (done) { S.dragging = false; load(); }
+      };
+      const later = debounce(post, 90);
+      const range = h('input', {
+        type: 'range', min: 0, max: MAX, step: 1000, value: hs.usage, data: { focus: 'usage' },
+        'aria-label': 'Resolved conversations in the first quarter',
+        css: { '--p': `${Math.min(100, (hs.usage / MAX) * 100)}%` },
+        oninput: (event) => {
+          S.dragging = true;
+          const value = Number(event.target.value);
+          readout.textContent = num(value);
+          event.target.style.setProperty('--p', `${(value / MAX) * 100}%`);
+          later(value, false);
+        },
+        onchange: (event) => post(Number(event.target.value), true),
+      });
+      const quarters = table(
+        ['Quarter', 'Period', { label: 'Monthly fee', r: true }, { label: 'Billed in advance', r: true }, 'Invoice date', 'Due'],
+        hs.quarters.map((q) => [`Q${q.n}`, `${dmy(q.start)} to ${dmy(q.end)}`, money('JPY', q.months[0]), money('JPY', q.base), dmy(q.issue), dmy(q.due)]),
+        ['Year one', '', '', money('JPY', hs.year_total), '', '']);
+      return h('div.tool', null, h('h3', null, 'Hoshino usage in the first quarter'),
+        h('div.slider', null, range, readout),
+        h('div.outs', null,
+          h('div', null, h('div.lab', null, 'Included a quarter'), h('div.val', null, num(hs.included))),
+          h('div', null, h('div.lab', null, 'Above the allowance'), over),
+          h('div', null, h('div.lab', null, `Overage at JPY ${num(hs.overage_rate)} each`), fee),
+          h('div', null, h('div.lab', null, 'Invoiced in arrears after'), h('div.val', null, dmy(hs.overage_invoice_after)))),
+        h('p.hint', null, 'Usage is a staged input. The allowance, the rate and the ramp below come from the signed order form.'),
+        h('div.tablewrap', null, quarters));
+    },
+
+    T4(f) {
+      const run = f.run;
+      return h('div.tool', null, h('h3', null, `The ${monthName(run.month)} run, prepared and checked`),
+        h('div.tablewrap', null, table(
+          ['Payee', { label: 'Amount', r: true }, 'Due', 'Check'],
+          run.lines.map((line) => [
+            [line.payee, ' ', citeEl(line.cite, 'source')],
+            money(line.currency, line.amount),
+            dmy(line.due),
+            line.flags.length ? line.flags.map((flag) => h('span.sub.flagged', null, flag.text)) : h('span.muted', null, 'No flags'),
+          ]),
+          ['Total', money('VND', run.total), '', 'Released by a person in the Airwallex Dashboard'])));
+    },
+
+    T5(f, d) {
+      const replay = f.replay;
+      const chart = (key) => {
+        const p = replay[key];
+        return h('div.chart', null,
+          h('header', null, h('b', null, p.title), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
+          barChart(p.series, p.cap, p.currency),
+          h('div.verdict', null, h('span.mk.' + (p.breaches ? 'blocked' : 'ready')),
+            p.breaches ? `${p.breaches} of ${p.months} months over, ${money(p.currency, p.declined_total)} declined` : 'No month over the limit'));
+      };
+      const travel = replay.travel;
+      const fields = [
+        ['card_approval_threshold_usd', 'CFO approval above, USD'], ['cap_cloud', 'Cloud limit, USD'], ['cap_ads', 'Ads limit, USD'],
+        ['cap_software', 'Software limit, USD'], ['cap_software_tx', 'Software per charge, USD'], ['cap_travel', 'Travel limit, SGD'],
+      ];
+      const dirty = () => fields.some(([key]) => S.draft[key] !== undefined && String(S.draft[key]) !== String(d.policy[key]));
+      const moved = fields.some(([key]) => String(d.policy[key]) !== String(d.policy_default[key]));
+      const apply = h('button.btn.small' + (can('edit_policy') ? '.primary' : ''), { disabled: !dirty(), onclick: (event) => applyPolicy(event.currentTarget) }, 'Apply limits');
+      const strip = S.strips.policy;
+      return h('div.tool', null, h('h3', null, 'Six months of real card spend against the requested limits'),
+        h('div.charts', null, chart('cloud'), chart('ads'), chart('software')),
+        h('p.hint', null, `Sales travel: ${travel.breaches} of ${travel.months} person-months above ${money(travel.currency, travel.cap)}. Highest: ${travel.peak.cardholder}, ${monthName(travel.peak.month)}, ${money(travel.currency, travel.peak.total)}.`),
+        h('div.fields', null, fields.map(([key, label]) => {
+          const value = S.draft[key] !== undefined ? S.draft[key] : d.policy[key];
+          return h('div.field', null, h('label', { for: 'policy-' + key }, label),
+            h('input' + (String(value) !== String(d.policy[key]) ? '.changed' : ''), {
+              id: 'policy-' + key, type: 'text', inputmode: 'numeric', autocomplete: 'off', value, data: { focus: key },
+              oninput: (event) => {
+                S.draft[key] = event.target.value.replace(/[^\d.]/g, '');
+                if (event.target.value !== S.draft[key]) event.target.value = S.draft[key];
+                event.target.classList.toggle('changed', S.draft[key] !== String(d.policy[key]));
+                apply.disabled = !dirty();
+              },
+              onkeydown: (event) => { if (event.key === 'Enter' && dirty()) applyPolicy(apply); },
+            }));
+        })),
+        h('div.askrow', null, apply,
+          moved ? h('button.btn.small.quiet', { onclick: (event) => applyPolicy(event.currentTarget, d.policy_default) }, 'Back to the memo’s limits') : null,
+          h('span', null, 'Limits are the CFO’s to change. The replay and the queue recalculate on the server.')),
+        strip ? stripEl(strip) : null,
+        h('h3.gap', null, `Charges above the ${money('USD', f.software.per_transaction)} per-charge limit on the software card`),
+        h('div.tablewrap', null, table(
+          ['Date', 'Merchant', 'Cardholder', { label: 'Amount', r: true }, 'Source'],
+          f.software.over.map((row) => [dmy(row.date), row.merchant, row.cardholder, money(row.currency, row.amount), citeEl(row.cite)]))),
+        h('p.hint', null, `${f.missing_receipts.length} charges have no receipt on file: `,
+          f.missing_receipts.map((row, i) => [i ? ', ' : '', citeEl(row.cite, `${row.merchant} (${money(row.currency, row.amount)})`)]), '.'));
+    },
+
+    T6(f) {
+      const b = f.budget;
+      return h('div.tool', null, h('h3', null, 'FY26 budget total, as typed and with the units corrected'),
+        compare([
+          { label: 'As typed in the tab', value: b.stated_total, text: money('USD', b.stated_total, 0), striped: true },
+          { label: 'With units corrected', value: b.corrected_total, text: money('USD', b.corrected_total, 0) },
+        ]),
+        h('p.hint', null, `Two rows state ${money('USD', b.stated_flagged, 0)}. They are in thousands of dong: at ${num(b.rate, 2)} to the dollar they come to ${money('USD', b.actual_flagged, 0)}, so the total is overstated by ${money('USD', b.overstated, 0)}.`));
+    },
+
+    T7(f, d) {
+      const w = d.board.flows.window;
+      return h('div.tool', null, h('h3', null, `What can be said instead: ${dmy(w.from)} to ${dmy(w.to)}`),
+        compare([
+          { label: 'Contracted money in', value: w.in_usd, text: money('USD', w.in_usd, 0) },
+          { label: 'Scheduled money out', value: w.out_usd, text: money('USD', w.out_usd, 0) },
+        ]),
+        h('p.hint', null, `${w.lines_in.length} receipts and ${w.lines_out.length} payments, each with a source row. ${d.board.flows.basis_note} This is a flow, not a balance.`),
+        h('div.askrow', null,
+          h('button.btn.small', { onclick: () => setTab('board') }, 'Open the board view'),
+          h('button.btn.small.quiet', { onclick: () => setTab('sandbox') }, 'See the sandbox test balances')));
+    },
+  };
+
+  async function applyPolicy(button, values) {
+    const d = S.data;
+    const changes = {};
+    if (values) {
+      Object.keys(values).forEach((key) => { if (String(values[key]) !== String(d.policy[key])) changes[key] = values[key]; });
+    } else {
+      Object.keys(S.draft).forEach((key) => { if (S.draft[key] !== '' && String(S.draft[key]) !== String(d.policy[key])) changes[key] = Number(S.draft[key]); });
+    }
+    if (!Object.keys(changes).length) return;
+    busy(button, true);
+    const { status, data } = await act('set_policy', null, changes);
+    busy(button, false);
+    if (status === 200) {
+      S.draft = {};
+      delete S.strips.policy;
+      await load();
+    } else {
+      S.strips.policy = refusalStrip(status, data);
+      renderWork();
+    }
+  }
+
+  // -------------------------------------------------------------- actions
+  function busy(button, on) {
+    if (!button) return;
+    button.disabled = on;
+    const spin = $('.spin', button);
+    if (on && !spin) button.prepend(h('span.spin'));
+    if (!on && spin) spin.remove();
+  }
+
+  function refusalStrip(status, data) {
+    const body = data || {};
+    if (body.decision === 'HARD_GATE_REFUSAL') return { tone: 'neg', label: 'Refused for every role', text: body.message, audit: body.audit_id };
+    if (status === 403) return { tone: 'neg', label: 'Blocked', text: body.message, audit: body.audit_id };
+    if (status === 409) return { tone: 'warn', label: 'Held by policy', text: body.message, audit: body.audit_id };
+    return { tone: '', label: 'Not done', text: body.message || 'The request did not go through.' };
+  }
+
+  async function runAction(button, itemId, action) {
+    busy(button, true);
+    const { status, data } = await act(action.key, itemId, null, false);
+    busy(button, false);
+    if (status === 200 && data && data.preview) return openSheet(itemId, action, data.preview);
+    if (status === 200 && data && data.receipt) return openReceipt(data.receipt);
+    if (status === 200) {
+      if (data && data.result) return openResult(data.result);
+      return load();
+    }
+    S.strips[itemId] = refusalStrip(status, data);
+    renderWork();
+    const row = document.getElementById('item-' + itemId);
+    if (row && S.tab === 'findings') row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return null;
+  }
+
+  // ---------------------------------------------------------------- sheet
+  function jsonView(value) {
+    const pre = h('pre.inset');
+    JSON.stringify(value === undefined ? null : value, null, 2).split('\n').forEach((line, i) => {
+      const match = line.match(/^(\s*)"([^"]+)":(.*)$/);
+      if (i) pre.append('\n');
+      if (match) pre.append(match[1], h('span.k', null, `"${match[2]}"`), ':' + match[3]);
+      else pre.append(line);
+    });
+    return pre;
+  }
+
+  function receiptEl(receipt) {
+    const live = receipt.mode === 'live';
+    const rows = [...(receipt.rows || [])];
+    if (receipt.request_id) rows.push({ label: 'Request ID', value: receipt.request_id });
+    if (receipt.audit_id) rows.push({ label: 'Audit entry', value: `#${receipt.audit_id}` });
+    if (receipt.by) rows.push({ label: 'Released by', value: handle(receipt.by) });
+    return h('div.receipt' + (live ? '' : '.rehearsal'), null,
+      h('header', null, h('span.mk.done'), receipt.state, h('time', null, clock(receipt.at))),
+      h('dl', null, rows.map((row) => [h('dt', null, row.label), h('dd', null, row.value)])),
+      h('div.cmd', null, receipt.command, receipt.ms ? ` · ${seconds(receipt.ms)}` : '',
+        receipt.calls && receipt.calls.length ? ` · ${receipt.calls.length} CLI call${receipt.calls.length === 1 ? '' : 's'}` : ''),
+      receipt.warning ? h('div.warnline', null, receipt.warning) : null,
+      receipt.link ? h('div.cmd', null, h('a', { href: receipt.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open the hosted invoice in the sandbox')) : null);
+  }
+
+  function dryLine(dry) {
+    if (!dry) return null;
+    if (dry.ok && dry.mode === 'dry-run') return h('div.dry', null, h('span.mk.ready'), `Dry run accepted by the CLI in ${seconds(dry.ms)}. Nothing was created.`);
+    if (dry.mode === 'offline') return h('div.dry', null, h('span.mk.offline'), 'Offline rehearsal. The dry run was not sent.');
+    return h('div.dry', null, h('span.mk.blocked'), `Dry run did not pass: ${dry.error || 'no answer from the CLI'}`);
+  }
+
+  function openSheet(itemId, action, preview) {
+    S.sheet = { itemId, action, preview, phase: 'preview', receipt: null, problem: '', attested: false,
+      params: preview.kind === 'golive' ? { date: preview.chosen.confirmed } : null };
+    renderSheet(true);
+  }
+  function openReceipt(receipt) {
+    S.sheet = { itemId: receipt.item, action: null, preview: { title: receipt.title, kind: 'receipt' }, phase: 'done', receipt, problem: '' };
+    renderSheet(true);
+  }
+  function openResult(result) {
+    S.sheet = { itemId: null, action: null, preview: Object.assign({ kind: 'result' }, result), phase: 'done', receipt: null, problem: '' };
+    renderSheet(true);
+  }
+  function askReset() {
+    S.sheet = { itemId: null, action: { key: 'reset' }, phase: 'preview', receipt: null, problem: '', preview: {
+      kind: 'reset', title: 'Reset the demo run', confirm_label: 'Reset',
+      steps: ['Clear this run’s messages, staged inputs, limit changes and receipts',
+        'Close the sandbox cards and remove the draft invoices this run created',
+        'Keep every row of the audit log'] } };
+    renderSheet(true);
+  }
+  function closeSheet() {
+    S.sheet = null;
+    S.el.sheetSlot.replaceChildren();
+  }
+
+  async function pickGoLive(date) {
+    const sheet = S.sheet;
+    if (!sheet || !date) return;
+    const { status, data } = await act('confirm_golive', sheet.itemId, { date }, false);
+    if (S.sheet !== sheet) return;
+    if (status === 200 && data.preview) {
+      sheet.preview = data.preview;
+      sheet.params = { date: data.preview.chosen.confirmed };
+      sheet.problem = '';
+    } else {
+      sheet.problem = (data && data.message) || 'That date was not accepted.';
+    }
+    renderSheet(false);
+  }
+
+  async function confirmSheet(button) {
+    const sheet = S.sheet;
+    if (!sheet || sheet.phase !== 'preview') return;
+    busy(button, true);
+    const { status, data } = await act(sheet.action.key, sheet.itemId, sheet.params, true);
+    if (S.sheet !== sheet) return;
+    if (status === 200 && data && data.receipt) {
+      sheet.phase = 'done';
+      sheet.receipt = data.receipt;
+      renderSheet(false);
+    } else if (status === 200) {
+      closeSheet();
+    } else if (status === 403 || status === 409) {
+      closeSheet();
+      if (sheet.itemId) S.strips[sheet.itemId] = refusalStrip(status, data);
+    } else {
+      sheet.problem = (data && data.message) || 'The request did not go through.';
+      renderSheet(false);
+    }
+    load();
+  }
+
+  function sheetBody(sheet) {
+    const p = sheet.preview;
+    if (sheet.phase === 'done') {
+      if (sheet.receipt) {
+        return [h('div', null, receiptEl(sheet.receipt)),
+          sheet.receipt.calls && sheet.receipt.calls.length ? h('div', null, h('h3', null, 'CLI calls behind this receipt'),
+            table(['Command', 'Result', { label: 'Time', r: true }], sheet.receipt.calls.map((call) => [h('span.mono', null, call.command), call.ok ? call.mode : (call.error || 'failed'), seconds(call.ms)]))) : null];
+      }
+      return [p.text ? h('p', null, p.text) : null,
+        p.rows ? table(p.columns || ['Check', 'Result'], p.rows) : null,
+        p.note ? h('p.small', null, p.note) : null];
+    }
+    const out = [];
+    if (p.kind === 'golive') {
+      const c = p.chosen;
+      out.push(h('div', null, h('h3', null, 'What the order form calls go-live'), h('p.small', null, `“${p.definition}”`)));
+      out.push(h('div', null, h('h3', null, 'Date of the written confirmation'),
+        h('div.dates', null,
+          p.options.map((option) => h('button.btn.small', { 'aria-pressed': String(option.confirmed === c.confirmed), onclick: () => pickGoLive(option.confirmed) },
+            `${option.label}, ${dmy(option.confirmed)}`)),
+          h('input', { type: 'date', value: c.confirmed, 'aria-label': 'Another date', onchange: (event) => pickGoLive(event.target.value) }))));
+      out.push(h('div.strip' + (c.in_december ? '.pos' : '.warn'), null, h('b', null, `Due ${dmy(c.due)}`),
+        h('span', null, c.in_december ? `Net ${p.net_days} days from the confirmation. The invoice lands in December.`
+          : `Net ${p.net_days} days from the confirmation. The invoice lands outside December. The last day that still works is ${dmy(p.latest_for_december)}.`)));
+    }
+    if (p.kind === 'attest') {
+      out.push(h('dl.kv', null, p.facts.map((fact) => [h('dt', null, fact.label), h('dd', null, fact.value)])));
+      out.push(h('label.attest', null,
+        h('input', { type: 'checkbox', checked: !!sheet.attested, onchange: (event) => { sheet.attested = event.target.checked; renderSheet(false); } }),
+        h('span', null, p.statement)));
+    }
+    if (p.steps && p.steps.length) out.push(h('div', null, h('h3', null, 'What happens'), h('ol.steps', null, p.steps.map((step) => h('li', null, step)))));
+    if (p.checks && p.checks.length) {
+      out.push(h('div', null, h('h3', null, 'Checked before sending'),
+        h('ul.checks', null, p.checks.map((check) => h('li' + (p.warning && check === p.warning ? '.warn' : ''), null, check)))));
+    }
+    if (p.replay) out.push(h('div', null, h('h3', null, p.replay.title), h('div.mini.narrow', null, barChart(p.replay.series, p.replay.cap, p.replay.currency))));
+    if (p.command) {
+      out.push(h('div', null, h('h3', null, 'Request'),
+        h('div.cmdline', null, p.command, p.count > 1 ? h('span.muted', null, `× ${p.count}, one per cardholder`) : null),
+        dryLine(p.dry_run),
+        p.payload ? jsonView(p.payload) : null));
+      if (p.lines) out.push(h('div', null, h('h3', null, 'Line items, added to the draft'), jsonView(p.lines)));
+    }
+    if (sheet.problem) out.push(h('p.problem', { role: 'alert' }, sheet.problem));
+    return out;
+  }
+
+  function renderSheet(entering) {
+    const sheet = S.sheet;
+    if (!sheet) return;
+    const p = sheet.preview;
+    const done = sheet.phase === 'done';
+    const blocked = p.kind === 'attest' && !sheet.attested;
+    const parts = [
+      h('header', null,
+        h('div', null, h('h2', null, done && sheet.receipt ? sheet.receipt.title : p.title),
+          p.cite ? h('p', null, 'Source: ', citeEl(p.cite)) : null),
+        p.total !== undefined && !done ? h('div.big', null, money(p.currency, p.total), p.per ? h('small', null, p.per) : null) : null),
+      h('div.body', null, sheetBody(sheet)),
+      h('footer', null,
+        h('span.who', null, h('span.mk.human'), `Acting as ${handle(S.role)}`),
+        done ? h('button.btn.primary', { onclick: closeSheet }, 'Close')
+          : [h('button.btn', { onclick: closeSheet }, 'Cancel'),
+            h('button.btn.primary', { disabled: blocked, onclick: (event) => confirmSheet(event.currentTarget) }, p.confirm_label || 'Confirm')]),
+    ];
+    const existing = $('.sheet', S.el.sheetSlot);
+    if (existing && !entering) {
+      existing.replaceChildren(...parts);
+      return;
+    }
+    const panel = h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': p.title, tabindex: -1 }, parts);
+    S.el.sheetSlot.replaceChildren(h('div.scrim', { onmousedown: (event) => { if (event.target === event.currentTarget) closeSheet(); } }, panel));
+    panel.focus({ preventScroll: true });
+  }
+
+  // --------------------------------------------------------------- drawer
+  async function openCite(cite) {
+    S.drawer = { kind: cite.kind, cite, data: null };
+    renderDrawer(true);
+    if (cite.kind !== 'sheet') return;
+    const query = new URLSearchParams({ sheet: cite.sheet, row: cite.row, file: cite.file });
+    const { status, data } = await api('/api/source?' + query.toString());
+    if (!S.drawer || S.drawer.cite !== cite) return;
+    S.drawer.data = status === 200 ? data : { error: (data && data.message) || 'That row could not be read.' };
+    renderDrawer(false);
+  }
+  function openJson(title, sub, value) {
+    S.drawer = { kind: 'json', title, sub, value };
+    renderDrawer(true);
+  }
+  function closeDrawer() {
+    S.drawer = null;
+    S.el.drawerSlot.replaceChildren();
+  }
+
+  function renderDrawer(entering) {
+    const drawer = S.drawer;
+    if (!drawer) return;
+    let title = drawer.title;
+    let sub = drawer.sub;
+    let body;
+    if (drawer.kind === 'json') {
+      body = [jsonView(drawer.value)];
+    } else if (drawer.kind === 'pdf') {
+      title = drawer.cite.label;
+      sub = drawer.cite.file;
+      const src = `/source/${encodeURIComponent(drawer.cite.key)}.pdf`;
+      body = [h('p.small', null, 'The original document from the case pack. ', h('a', { href: src, target: '_blank', rel: 'noopener' }, 'Open it in a new tab')),
+        h('iframe', { src: `${src}#page=${drawer.cite.page || 1}&view=FitH`, title: drawer.cite.label })];
+    } else {
+      title = drawer.cite.label;
+      sub = drawer.cite.file;
+      const row = drawer.data;
+      if (!row) body = [h('p.small', null, 'Reading the row.')];
+      else if (row.error) body = [h('p.problem', null, row.error)];
+      else {
+        const cells = [];
+        row.header.forEach((name, i) => {
+          const value = row.values[i];
+          if (value === null || value === undefined || value === '') return;
+          cells.push(h('div.h', null, name || `Column ${i + 1}`), h('div', null, typeof value === 'number' ? num(value, Number.isInteger(value) ? 0 : undefined) : String(value)));
+        });
+        body = [h('p.small', null, `Row ${row.row} of the “${row.sheet}” sheet, exactly as supplied.`), h('div.rowview', null, cells)];
+      }
+    }
+    const parts = [
+      h('header', null, h('div', null, h('h2', null, title), sub ? h('p', null, sub) : null),
+        h('button.btn.small.quiet', { onclick: closeDrawer }, 'Close')),
+      h('div.body' + (drawer.kind === 'json' ? '.tall' : ''), null, body),
+    ];
+    const existing = $('.drawer', S.el.drawerSlot);
+    if (existing && !entering) existing.replaceChildren(...parts);
+    else S.el.drawerSlot.replaceChildren(h('aside.drawer', { 'aria-label': 'Evidence' }, parts));
+  }
+
+  // ----------------------------------------------------------------- room
+  function buildRoom() {
+    S.el.typing = h('div.typing', { hidden: true }, h('i'), h('i'), h('i'), h('span', null, 'AgentOS is checking the data'));
+    S.el.msgs = h('div.msgs', { role: 'log', 'aria-live': 'polite', 'aria-label': 'Messages' }, S.el.typing);
+    S.el.head = h('div.room-head');
+    S.el.chips = h('div.chips');
+    S.el.input = h('textarea', {
+      rows: 1, 'aria-label': 'Message', placeholder: 'Message #finance-ops',
+      oninput: grow,
+      onkeydown: (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          send(S.el.input.value);
+        }
+      },
+    });
+    const form = h('div.send', null, S.el.input,
+      h('button.btn.primary', { 'aria-label': 'Send', onclick: () => send(S.el.input.value) },
+        s('svg', { viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+          s('path', { d: 'M8 12.5v-9M4 7.5l4-4 4 4', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))));
+    $('#room').replaceChildren(S.el.head, S.el.msgs, h('div.composer', null, S.el.chips, form));
+  }
+
+  function grow() {
+    const input = S.el.input;
+    input.style.setProperty('height', 'auto');
+    input.style.setProperty('height', `${Math.min(120, input.scrollHeight)}px`);
+  }
+
+  function renderRoomHead() {
+    const d = S.data;
+    S.el.head.replaceChildren(
+      h('div.room-title', null, h('b', null, '#finance-ops'), h('span', null, 'CEO, CFO, CTO, Priya, Ops and AgentOS')),
+      h('div.as', null, h('span', null, 'Speaking as'),
+        h('div.seg', { role: 'group', 'aria-label': 'Speaking as' }, Object.keys(d.roles).map((role) => h('button', {
+          'aria-pressed': String(S.role === role), title: d.roles[role].title, onclick: () => setRole(role),
+        }, d.roles[role].name)))));
+    if (!S.el.chips.childElementCount) S.el.chips.append(...(d.chips || []).map(chipEl));
+    S.el.input.placeholder = `Message #finance-ops as ${handle(S.role)}`;
+  }
+
+  // A prompt chip shows a short label and sends the full question. Older saved messages hold plain strings.
+  function chipEl(chip) {
+    const text = typeof chip === 'string' ? chip : chip.text;
+    return h('button.chip', { title: text, onclick: () => send(text) }, typeof chip === 'string' ? chip : chip.label);
+  }
+
+  async function send(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if (S.el.input.value.trim() === clean) {
+      S.el.input.value = '';
+      grow();
+    }
+    await api('/api/message', { role: S.role, text: clean });
+  }
+
+  function typing(on) {
+    S.el.typing.hidden = !on;
+    if (on) scrollEnd(true);
+  }
+  function scrollEnd(smooth) {
+    S.el.msgs.scrollTo({ top: S.el.msgs.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
+  }
+
+  function syncRoom() {
+    const d = S.data;
+    if (!S.el.head.childElementCount) renderRoomHead();
+    const fresh = d.messages.filter((message) => !S.seen.has(message.id));
+    fresh.forEach((message) => S.seen.add(message.id));
+    if (S.first) {
+      S.first = false;
+      fresh.forEach((message) => S.el.typing.before(messageEl(message, true)));
+      S.lastRole = fresh.length ? fresh[fresh.length - 1].role : null;
+      scrollEnd(false);
+      return;
+    }
+    if (fresh.length) {
+      S.queue.push(...fresh);
+      drain();
+    }
+  }
+
+  async function drain() {
+    if (S.draining) return;
+    S.draining = true;
+    while (S.queue.length) {
+      const message = S.queue.shift();
+      if (message.role === 'agent' && S.lastRole && S.lastRole !== 'agent') {
+        typing(true);
+        await sleep(380);
+      }
+      typing(false);
+      const el = messageEl(message, false);
+      const refused = ((message.body || {}).blocks || []).some((block) => ['denied', 'gate', 'held'].includes(block.type));
+      if (message.role === 'agent' && refused) el.classList.add('flash');
+      S.el.typing.before(el);
+      S.lastRole = message.role;
+      scrollEnd(true);
+    }
+    S.draining = false;
+    if (S.serverTyping) typing(true);
+  }
+
+  function rebuildMessages() {
+    if (!S.data) return;
+    const keep = S.el.msgs.scrollTop;
+    const waiting = new Set(S.queue.map((message) => message.id));
+    const rendered = S.data.messages.filter((message) => S.seen.has(message.id) && !waiting.has(message.id));
+    S.el.msgs.replaceChildren(...rendered.map((message) => messageEl(message, true)), S.el.typing);
+    S.el.msgs.scrollTop = keep;
+  }
+
+  function mentions(text) {
+    return String(text).split(/(@[A-Za-z]+)/).map((part) => (/^@[A-Za-z]+$/.test(part) ? h('span.at', null, part) : part));
+  }
+
+  function messageEl(message, still) {
+    const agent = message.role === 'agent';
+    const body = message.body || {};
+    const who = agent ? { name: 'AgentOS', title: 'Finance agent on Airwallex' } : (S.data.roles[message.role] || { name: message.role, title: '' });
+    const text = body.text ? h('div.msg-text', null, mentions(body.text)) : null;
+    const blocks = (body.blocks || []).map(blockEl);
+    return h('div.msg' + (agent ? '.agent' : '') + (still ? '.still' : ''), { data: { id: message.id } },
+      h('div.av' + (agent ? '.agent' : ''), { 'aria-hidden': 'true' }, SHORT[message.role] || '?'),
+      h('div', null,
+        h('div.msg-head', null, h('b', null, who.name), h('span', null, who.title), h('time', null, clock(message.at))),
+        agent ? h('div.bubble', null, text, blocks, body.trace ? traceEl(body.trace) : null) : [text, blocks]));
+  }
+
+  function traceEl(trace) {
+    const parts = [`Matched as “${String(trace.intent || '').replace(/_/g, ' ')}” by rule, not by a model.`];
+    if (trace.sources && trace.sources.length) parts.push(`Sources: ${trace.sources.join('; ')}.`);
+    parts.push(trace.calls ? `${trace.calls} Airwallex CLI call${trace.calls === 1 ? '' : 's'}.` : 'No Airwallex call was needed.');
+    return h('details.trace', null, h('summary', null, 'How this was answered'), h('div', null, parts.join(' ')));
+  }
+
+  const foot = (...parts) => {
+    const kept = parts.filter(Boolean);
+    return kept.length ? h('div.foot', null, kept) : null;
+  };
+  const callNote = (call) => (call ? h('span.mono', null, `${call.command || ''} · ${call.ok ? call.mode : 'unavailable'}${call.ms ? ' · ' + seconds(call.ms) : ''}`) : null);
+  const kv = (label, value) => (value ? [h('dt', null, label), h('dd', null, value)] : null);
+
+  function blockEl(block) {
+    switch (block.type) {
+      case 'facts':
+        return h('div.blk', null,
+          h('div.blk-head', null, block.title, block.state ? h('span.right', null, h('span.mk.' + (block.tone || 'flag')), block.state) : null),
+          h('div.rows', null, block.rows.map((row) => h('div', null, h('span', null, row.label), h('span.v', null, row.value), row.note ? h('span.n', null, row.note) : null))),
+          foot(block.note ? h('span', null, block.note) : null, citeEl(block.cite), callNote(block.call)));
+      case 'run':
+        return h('div.blk', null,
+          h('div.blk-head', null, block.title, h('span.right', null, h('span.mk.' + (block.tone || 'human')), block.state)),
+          h('div.rows', null,
+            block.lines.map((line) => h('div', null, stateEl(line.state, line.payee), h('span.v', null, money(line.currency, line.amount)),
+              h('span.n', null, `Due ${dmy(line.due)}`), line.flags.map((flag) => h('span.flag', null, flag)))),
+            h('div', null, h('b', null, 'Total'), h('span.v', null, money(block.currency, block.total)))),
+          foot(citeEl(block.cite)));
+      case 'replay':
+        return h('div.blk', null, h('div.blk-head', null, block.title),
+          h('div.mini', null, barChart(block.series, block.cap, block.currency)),
+          foot(h('span', null, block.note), h('span', null, 'Dashed line: the requested limit.')));
+      case 'actions':
+        return h('div.blk', null, h('div.acts-list', null, block.items.map((item) => h('div.item', null,
+          h('div.main', null, h('b', null, item.title),
+            h('span', null, item.amount ? `${money(item.amount.currency, item.amount.value)}${item.amount.per ? ' a ' + item.amount.per : ''} · ` : '', item.state)),
+          h('div.acts', null, item.action ? actionButton(item, item.action, true) : null)))));
+      case 'denied':
+        return h('div.blk.denied', null,
+          h('div.blk-head', null, h('span.mk.blocked'), 'Blocked by role', h('span.right.mono', null, 'HTTP 403')),
+          h('dl.kv', null, kv('Asked by', handle(block.role)), kv('Tried to', block.action), kv('Subject', block.subject), kv('Rule', block.rule),
+            kv('Needs', (block.needs || []).map(handle).join(' or ')), kv('Source', block.cite_label), kv('Audit entry', block.audit_id ? `#${block.audit_id}` : '')));
+      case 'held':
+        return h('div.blk.held', null,
+          h('div.blk-head', null, h('span.mk.held'), 'Held by policy', h('span.right.mono', null, 'HTTP 409')),
+          h('dl.kv', null, kv('Subject', block.subject), kv('Reason', block.reason), kv('Rule', block.rule), kv('Source', block.cite_label),
+            kv('Audit entry', block.audit_id ? `#${block.audit_id}` : '')));
+      case 'gate':
+        return h('div.blk.gate', null,
+          h('div.blk-head', null, h('span.mk.human'), 'Refused for every role', h('span.right.mono', null, 'hard gate')),
+          h('dl.kv', null, kv('Why', 'The agent prepares and checks. A person moves the money in the Airwallex Dashboard.'),
+            kv('Audit entry', block.audit_id ? `#${block.audit_id}` : '')));
+      case 'preview': {
+        const p = block.preview;
+        return h('div.blk', null,
+          h('div.blk-head', null, p.title, p.total !== undefined ? h('span.right', null, money(p.currency, p.total)) : null),
+          p.checks ? h('ul.checks', null, p.checks.map((check) => h('li' + (p.warning && check === p.warning ? '.warn' : ''), null, check))) : null,
+          h('div.go', null,
+            h('button.btn.small', { onclick: (event) => runAction(event.currentTarget, block.item, { key: block.action, label: '', permission: block.action }) }, 'Review and confirm'),
+            h('span.mono', null, p.command || '')));
+      }
+      case 'receipt':
+        return receiptEl(block.receipt);
+      case 'table': {
+        const cols = block.columns.map((col) => ({ label: col.label, r: col.align === 'right', key: col.key }));
+        const cells = (row) => cols.map((col, i) => (i === 0
+          ? [row[col.key], row.sub ? h('span.sub', null, row.sub) : null, row.cite ? h('span.sub', null, citeEl(row.cite)) : null]
+          : row[col.key]));
+        return h('div.blk', null, h('div.blk-head', null, block.title),
+          h('div.scroll', null, table(cols, block.rows.map(cells), block.foot ? cols.map((col) => block.foot[col.key]) : null)),
+          foot(block.note ? h('span', null, block.note) : null, citeEl(block.cite)));
+      }
+      case 'chips':
+        return h('div.chips.inline', null, block.chips.map(chipEl));
+      default:
+        return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- board
+  function viewBoard() {
+    const d = S.data;
+    const board = d.board;
+    const flows = board.flows;
+    const cost = board.cost;
+    const co = board.company;
+    const coastline = board.coastline;
+
+    const head = h('div.flowrow.head', { css: { '--cols': String(flows.months.length) } }, h('div', null, 'Currency'), flows.months.map((m) => h('div', null, monthName(m))));
+    const rows = flows.rows.map((row) => {
+      const peak = Math.max(1, ...row.cells.map((c) => Math.max(c.in + c.held + c.renewal, c.out)));
+      const part = (value) => `${(value / peak) * 100}%`;
+      return h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
+        h('div.cur', null, h('b', null, row.currency), h('span', null, row.position === 'long' ? 'More in than out' : 'More out than in')),
+        row.cells.map((c) => h('div.flowcell', null,
+          h('div.bars', null,
+            h('div.bar.in', null,
+              h('i', { css: { width: part(c.in) } }),
+              c.held ? h('i.held', { css: { left: part(c.in), width: part(c.held) } }) : null,
+              c.renewal ? h('i.renew', { css: { left: part(c.in + c.held), width: part(c.renewal) } }) : null),
+            h('div.bar.out', null, h('i', { css: { width: part(c.out) } }))),
+          h('div.fig2', null,
+            h('span', null, 'In'), h('b', null, num(c.in, 0)),
+            h('span', null, 'Out'), h('b', null, num(c.out, 0)),
+            c.held ? [h('span.heldv', null, 'Held'), h('b.heldv', null, num(c.held, 0))] : null,
+            c.renewal ? [h('span', null, 'Unsigned'), h('b', null, num(c.renewal, 0))] : null))));
+    });
+    const totals = h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
+      h('div.cur', null, h('b', null, 'All, in USD'), h('span', null, 'At extract rates')),
+      flows.totals.map((t) => h('div.flowcell', null, h('div.fig2', null,
+        h('span', null, 'In'), h('b', null, num(t.in_usd, 0)), h('span', null, 'Out'), h('b', null, num(t.out_usd, 0)),
+        h('span', null, 'Net'), h('b', null, signed(t.net_usd, 0)),
+        t.held_usd ? [h('span.heldv', null, 'Held'), h('b.heldv', null, num(t.held_usd, 0))] : null))));
+    const overdue = flows.rows.filter((row) => row.overdue > 0).map((row) => money(row.currency, row.overdue)).join(' and ');
+    const w = flows.window;
+
+    return h('div.view', null,
+      h('div.view-head', null, h('div', null,
+        h('h1', null, 'Board view'),
+        h('p', null, `Contracted money in and scheduled money out, by currency, from the extract of ${dmy(d.meta.as_of)}. No balance is shown because none is in the data.`))),
+      h('div.figs', null,
+        h('div.fig', null, h('span.lab', null, 'Contracted annual value'), h('span.val', null, money('USD', co.arr_usd, 0)), h('span.note', null, `${co.customers} customers, billed in ${co.arr.length} currencies`)),
+        h('div.fig', null, h('span.lab', null, `Next 30 days, in less out`), h('span.val', null, `USD ${signed(w.net_usd, 0)}`), h('span.note', null, `${dmy(w.from)} to ${dmy(w.to)}`)),
+        h('div.fig', null, h('span.lab', null, `Coastline ${money('AUD', coastline.milestone)}`),
+          h('span.val', null, coastline.confirmed ? `Due ${dmy(coastline.confirmed.due)}` : 'Held'),
+          h('span.note', null, !coastline.confirmed ? 'Waiting for written go-live confirmation'
+            : coastline.confirmed.month === coastline.december ? 'Confirmed in writing. Lands in December.' : 'Confirmed in writing. Lands outside December.')),
+        h('div.fig', null, h('span.lab', null, 'Cost of the DBS and Wise route'), h('span.val', null, money('USD', cost.total_usd, 0)), h('span.note', null, `${cost.months} months, about ${money('USD', cost.annualised_usd, 0)} a year`))),
+
+      h('section.section', null, h('h2', null, `Money in and out by currency, ${monthName(flows.months[0])} to ${monthName(flows.months[flows.months.length - 1])}`),
+        h('p.take', null, 'Yen and Australian dollars arrive, while dong, Singapore dollars and US dollars leave. Amounts are in each row’s own currency.'),
+        h('div.flowgrid', null, head, rows, totals),
+        h('div.legend', null,
+          h('span', null, h('i.in'), 'Contracted or invoiced in'), h('span', null, h('i.held'), 'Held until its condition is met'),
+          h('span', null, h('i.renew'), 'After a contract end date, unsigned'), h('span', null, h('i.out'), 'Scheduled out')),
+        h('p.small', null, flows.basis_note, overdue ? ` ${overdue} is overdue and is not placed in any month.` : '')),
+
+      h('section.section', null, h('h2', null, 'What the current bank route cost, April to September'),
+        h('p.take', null, 'Receipts are converted to Singapore dollars on arrival, then converted again to pay suppliers in the currencies that came in.'),
+        h('div.panel.pad0', null, table(
+          ['Where it goes', { label: 'Amount', r: true }, { label: 'USD', r: true }, 'Source'],
+          cost.lines.map((line) => [[line.label, h('span.sub', null, line.detail)], line.native, num(line.usd, 2), citeEl(line.cite)]),
+          [`${cost.months} months`, '', num(cost.total_usd, 2), ''])),
+        cost.anomalies.length ? h('p.small', null, `Separate from the spread: ${cost.anomalies.map((a) => `${a.invoice} to ${a.customer} was billed in ${a.currency} and arrived ${money('SGD', a.short_sgd, 2)} short`).join('; ')}. `,
+          citeEl(cost.anomalies[0].cite)) : null),
+
+      h('section.section', null, h('div.pair', null,
+        h('div', null, h('h2.h2', null, 'Contracts ending inside 90 days'),
+          h('div.panel.pad0', null, table(['Customer', 'Ends', { label: 'Annual value', r: true }, 'Source'],
+            board.renewals.map((r) => [[r.customer, h('span.sub', null, r.status)], dmy(r.renewal), money(r.currency, r.acv), citeEl(r.cite)])))),
+        h('div', null, h('h2.h2', null, 'Company'),
+          h('div.panel', null, h('dl.kv.wide', null,
+            co.arr.map((a) => kv(`${a.currency} contracts`, `${money(a.currency, a.acv)} a year, ${a.count} customers`)),
+            kv('People', `${co.headcount}: ${co.payroll_headcount} on payroll, ${co.vietnam_headcount} in the Vietnam studio`),
+            kv('Company spend on personal cards', `${money('USD', board.personal_cards.total_usd, 0)} across ${board.personal_cards.transactions} charges in six months`),
+            kv('Largest personal card', `${board.personal_cards.largest.cardholder}, ${money('USD', board.personal_cards.largest.usd, 0)}`)))))));
+  }
+
+  // -------------------------------------------------------------- sandbox
+  function viewSandbox() {
+    const d = S.data;
+    const sb = S.sandbox;
+    const status = (sb && sb.status) || d.meta.awx;
+    const reads = (sb && sb.reads) || {};
+    const who = reads.whoami && reads.whoami.ok ? reads.whoami.data : null;
+    const modeWord = { live: 'Live: reading and writing the sandbox', cached: 'Cached: showing the last live snapshot', offline: 'Offline rehearsal: nothing is sent' }[status.mode] || status.mode;
+    const list = (read) => (read && read.ok ? (Array.isArray(read.data) ? read.data : ((read.data && read.data.items) || [])) : []);
+
+    const panel = (title, read, cols, rowOf) => {
+      const items = list(read);
+      const note = !read ? '' : !read.ok ? 'unavailable' : `${items.length}, ${read.mode === 'cached' ? 'cached ' + stamp(read.cached_at) : 'live'}`;
+      return h('div.panel.cardlist', null,
+        h('h3', null, title, h('span', null, note),
+          read && read.ok ? h('button.btn.small.quiet', { onclick: () => openJson(title, read.command, read.data) }, 'JSON') : null),
+        !read ? h('p.small', null, 'Not read yet.') : !read.ok ? h('p.small', null, read.error)
+          : items.length ? h('div.tablewrap', null, table(cols, items.slice(0, 8).map(rowOf))) : h('p.small', null, 'None.'),
+        items.length > 8 ? h('p.small', null, `${items.length - 8} more in the JSON.`) : null);
+    };
+    const mono = (text) => h('span.mono', null, text || '');
+    const ours = (meta) => (meta && meta.munia_demo === 'control-center' ? h('span.sub', null, 'created by this app') : null);
+
+    const balances = list(reads.balances);
+    const funded = balances.filter((b) => Number(b.total_amount) || Number(b.available_amount) || Number(b.pending_amount));
+    const objects = (sb && sb.objects) || d.objects || [];
+    const calls = (sb && sb.calls) || [];
+
+    return h('div.view', null,
+      h('div.view-head', null,
+        h('div', null, h('h1', null, 'Airwallex sandbox'),
+          h('p', null, 'Read from, and written to, the Singapore sandbox through the Airwallex CLI. Nothing on this page is Munia’s money.')),
+        h('button.btn.small', { disabled: S.sandboxBusy || status.offline, onclick: () => loadSandbox(true) }, S.sandboxBusy ? h('span.spin') : null, S.sandboxBusy ? 'Reading' : 'Read again')),
+      h('div.grid2', null,
+        h('div.panel', null, h('h3.h3', null, 'Connection'), h('dl.kv.wide', null,
+          kv('Mode', modeWord), kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
+          kv('Last live call', stamp(status.last_live)), kv('Snapshot saved', stamp(status.snapshot_at)), kv('Last error', status.error))),
+        h('div.panel.cardlist', null, h('h3', null, 'Created by this app', h('span', null, String(objects.length))),
+          objects.length ? h('div.tablewrap', null, table(['Kind', 'Airwallex ID', 'Created'],
+            objects.map((o) => [o.kind.replace(/_/g, ' '), mono(o.awx_id), stamp(o.created_at)])))
+            : h('p.small', null, 'Nothing yet. Stage an invoice or issue a card and it is listed here with its Airwallex ID.'))),
+
+      h('section.section', null, h('h2', null, 'Sandbox test balances'),
+        h('p.take', null, 'Test funds that came with the sandbox. They are kept apart from Munia’s flows and are never used in a forecast.'),
+        !sb ? h('p.small', null, S.sandboxBusy ? 'Reading the sandbox.' : 'Not read yet.')
+          : h('div.panel.pad0', null, funded.length
+            ? table(['Currency', { label: 'Available', r: true }, { label: 'Pending', r: true }, { label: 'Total', r: true }],
+              funded.map((b) => [b.currency, num(b.available_amount, 2), num(b.pending_amount, 2), num(b.total_amount, 2)]))
+            : h('p.small.pad', null, `${balances.length} currency balances, all at zero.`)),
+        sb && funded.length ? h('p.small', null, `${balances.length - funded.length} other currencies are at zero. `,
+          h('button.cite', { onclick: () => openJson('Balances', reads.balances.command, reads.balances.data) }, 'JSON')) : null),
+
+      h('section.section', null, h('h2', null, 'Records in the sandbox'),
+        h('div.grid2', null,
+          panel('Invoices', reads.invoices, ['Number', 'Customer', { label: 'Total', r: true }, 'Status'],
+            (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status]),
+          panel('Cards', reads.cards, ['Card', 'Status', 'Airwallex ID'], (c) => [c.nick_name || c.brand || 'Card', c.card_status, mono(c.card_id)]),
+          panel('Billing customers', reads.customers, ['Name', 'Currency', 'Airwallex ID'], (c) => [[c.name, ours(c.metadata)], c.default_billing_currency || '', mono(c.id)]),
+          panel('Cardholders', reads.cardholders, ['Email', 'Status', 'Type'], (c) => [c.email, c.status, c.type]),
+          panel('Products', reads.products, ['Name', 'Airwallex ID'], (p) => [[p.name, ours(p.metadata)], mono(p.id)]),
+          panel('Beneficiaries', reads.beneficiaries, ['Account name', 'Bank country', 'Currency'], (b) => {
+            const bank = ((b.beneficiary || {}).bank_details) || {};
+            return [bank.account_name || b.nickname || '', bank.bank_country_code || '', bank.account_currency || ''];
+          }))),
+
+      h('section.section', null, h('h2', null, 'CLI calls from this app'),
+        h('p.take', null, 'Every write and dry run, newest first. Card numbers, security codes and expiry dates are withheld before a result leaves the adapter.'),
+        calls.length ? h('div.panel.pad0.calls', null, h('div.tablewrap', null, table(['Time', 'Command', 'Mode', { label: 'Took', r: true }, ''],
+          calls.slice(0, 40).map((call) => [stamp(call.at), mono(call.command), call.ok ? call.mode : 'failed', seconds(call.ms),
+            h('button.cite', { onclick: () => openJson(call.command, call.request_id ? `request_id ${call.request_id}` : call.mode, { sent: call.payload, returned: call.response }) }, 'JSON')]))))
+          : h('p.small', null, 'No calls yet in this run.')),
+
+      h('section.section', null, h('h2', null, 'How this build works'),
+        h('ul.how', null,
+          h('li', null, 'Every figure is calculated in code from the data pack and carries the row or page it came from. No model produces a number.'),
+          h('li', null, 'The channel agent matches each message to an intent by rule in this build, so the same question always gets the same answer.'),
+          h('li', null, 'The role switcher stands in for single sign-on. Roles are checked on the server for every action, and every refusal is written to the audit log.'),
+          h('li', null, 'Writes go to the sandbox in three steps: preview with a real dry run, confirm, then a receipt with the Airwallex ID and the request ID.'),
+          h('li', null, 'Payouts, currency conversion and rate locks are refused for every role. A person does those in the Airwallex Dashboard.'),
+          h('li', null, 'If Docker or the network drops, reads fall back to the last live snapshot and say so. Writes are never replayed or invented.'))));
+  }
+
+  // ---------------------------------------------------------------- audit
+  const DECISIONS = {
+    APPROVED: ['ready', 'Approved'], BLOCKED_403: ['blocked', 'Blocked, 403'], HELD_BY_POLICY: ['held', 'Held by policy, 409'],
+    HARD_GATE_REFUSAL: ['human', 'Refused, hard gate'], RECORDED: ['offline', 'Recorded'],
+  };
+
+  function viewAudit() {
+    const d = S.data;
+    const filters = [['all', 'All'], ['refused', 'Refusals'], ['approved', 'Approvals']];
+    const keep = (row) => (S.auditFilter === 'all' ? true
+      : S.auditFilter === 'approved' ? row.decision === 'APPROVED'
+        : ['BLOCKED_403', 'HELD_BY_POLICY', 'HARD_GATE_REFUSAL'].includes(row.decision));
+    const rows = d.audit.filter(keep);
+    const label = (action) => d.permission_labels[action] || ({ reset_demo_state: 'Reset the demo run' }[action]) || String(action).replace(/_/g, ' ');
+    return h('div.view.audit', null,
+      h('div.view-head', null,
+        h('div', null, h('h1', null, 'Audit log'),
+          h('p', null, 'Every approval and every refusal, with the rule and the source behind it. The table is append-only: the database rejects updates and deletes, and a reset keeps it.')),
+        h('div.seg', { role: 'group', 'aria-label': 'Filter' }, filters.map(([key, text]) => h('button', {
+          'aria-pressed': String(S.auditFilter === key), onclick: () => { S.auditFilter = key; renderWork(); } }, text)))),
+      rows.length ? h('div.ticks', null, ticks(), h('div.tablewrap.padded', null, table(
+        ['#', 'Time', 'Actor', 'Action', 'Decision', 'Rule cited', 'Source', 'Request and receipt'],
+        rows.map((row) => {
+          const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
+          return [
+            h('span.mono.id', null, row.id), h('span.num', null, stamp(row.at)), d.roles[row.actor_role] ? d.roles[row.actor_role].handle : row.actor_role,
+            [label(row.action), h('span.sub', null, row.subject)],
+            [stateEl(tone, word), row.detail ? h('span.sub', null, row.detail) : null],
+            row.rule_cited || '', row.source_citation || '',
+            [row.airwallex_receipt_id ? h('span.mono', null, row.airwallex_receipt_id) : null, row.request_id ? h('span.sub.mono', null, row.request_id) : null],
+          ];
+        }))))
+        : h('p.small', null, d.audit.length ? 'No rows match this filter.' : 'Nothing has been decided yet in this database. Try an approval as the CEO.'));
+  }
+
+  // -------------------------------------------------------------- present
+  function openPresent(index) {
+    S.present = index;
+    renderPresent();
+  }
+
+  function slides() {
+    const d = S.data;
+    const cover = () => h('div.slide.cover', null,
+      h('div.idx', null, `Munia Labs, data pack extract of ${dmy(d.meta.as_of)}`),
+      h('h1', null, 'Seven traps in the data, and the control for each'),
+      h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(f.n) },
+        h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, f.title), h('span.v', null, f.figure.value)))));
+    const finding = (f) => () => h('div.slide', null,
+      h('div.top3', null,
+        h('div', null, h('div.idx', null, `Trap ${f.n} of ${d.findings.length}`), h('h1', null, f.title), h('div.subj', null, f.subject)),
+        h('div.bigfig', null, h('b', null, f.figure.value), h('span', null, f.figure.note))),
+      h('div.cols3', null,
+        h('div', null, h('h3', null, 'What the data shows'), h('ul', null, f.evidence.slice(0, 3).map((e) => h('li', null, e.text)))),
+        h('div', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
+        h('div.cfo', null, h('h3', null, 'Control for the CFO'), h('p', null, f.cfo))),
+      h('div.statebar', null, stateEl(f.state.tone, f.state.word),
+        h('button.btn.primary', { onclick: () => openFinding(f.id) }, 'Show it live')));
+    const close = () => h('div.slide', null,
+      h('div.idx', null, 'What is real in this build'),
+      h('h1', null, 'The agent prepares and checks. People decide.'),
+      h('div.cols3', null,
+        h('div', null, h('h3', null, 'Written to Airwallex'), h('p', null, 'Cards, cardholders, billing customers, products and invoices are created in the Singapore sandbox through the Airwallex CLI. Each receipt carries the Airwallex ID and the request ID.')),
+        h('div', null, h('h3', null, 'Calculated, not generated'), h('p', null, 'Every figure comes from code reading the data pack, with the row or page beside it. Roles are checked on the server and every refusal is logged.')),
+        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts, currency conversion and rate locks are refused for every role. A person releases money in the Airwallex Dashboard.'))),
+      h('div.statebar', null, h('span.state', null, h('span.mk.human'), `${d.audit.length} audit entries so far`),
+        h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
+    return [cover, ...d.findings.map(finding), close];
+  }
+
+  function renderPresent() {
+    const slot = S.el.presentSlot;
+    if (S.present === null) {
+      slot.replaceChildren();
+      return;
+    }
+    const deck = slides();
+    S.present = Math.max(0, Math.min(deck.length - 1, S.present));
+    const go = (step) => openPresent(S.present + step);
+    slot.replaceChildren(h('div.present', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Presentation' },
+      h('header', null, h('b', null, 'Munia finance control center'), h('span', null, 'From the CEO’s seat and the CFO’s'),
+        h('button.btn.small', { onclick: () => openPresent(null) }, 'Exit')),
+      deck[S.present](),
+      h('footer', null,
+        h('div.dots', null, deck.map((_, i) => h('i' + (i === S.present ? '.on' : '')))),
+        h('div.right', null, h('span', null, `${S.present + 1} of ${deck.length}`),
+          h('button.btn.small', { disabled: S.present === 0, onclick: () => go(-1) }, 'Back'),
+          h('button.btn.small', { disabled: S.present === deck.length - 1, onclick: () => go(1) }, 'Next')))));
+  }
+
+  // ----------------------------------------------------------------- keys
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      if (S.drawer) closeDrawer();
+      else if (S.sheet) closeSheet();
+      else if (S.present !== null) openPresent(null);
+      return;
+    }
+    if (S.present === null || S.sheet || S.drawer) return;
+    if (['ArrowRight', 'PageDown'].includes(event.key)) { event.preventDefault(); openPresent(S.present + 1); }
+    if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); openPresent(S.present - 1); }
+  });
+  document.addEventListener('mousedown', (event) => {
+    if (!S.drawer) return;
+    const inside = event.target.closest && (event.target.closest('.drawer') || event.target.closest('.cite'));
+    if (!inside) closeDrawer();
+  });
+
+  // ----------------------------------------------------------------- boot
+  S.el.sheetSlot = h('div');
+  S.el.drawerSlot = h('div');
+  S.el.presentSlot = h('div');
+  $('#layer').replaceChildren(S.el.presentSlot, S.el.sheetSlot, S.el.drawerSlot);
+  buildRoom();
+  (async () => {
+    while (!S.data) {
+      await load();
+      if (!S.data) await sleep(800);
+    }
+    if (!location.hash.includes('still')) connect();
+    if (S.tab === 'sandbox') loadSandbox(false);
+  })();
+})();

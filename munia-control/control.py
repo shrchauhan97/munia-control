@@ -232,8 +232,9 @@ class Control:
         return {"type": "replay", "title": f"Six months of real spend against {money(program['currency'], program['cap'])}",
                 "key": key, "currency": program["currency"], "cap": program["cap"],
                 "series": [{"month": s["month"], "total": s["total"], "over": s["over"]} for s in program["series"]],
-                "note": (f"{len(program['breaches'])} of {program['months']} months would have declined."
-                         if program["breaches"] else "No month would have declined.")}
+                "note": (f"{len(program['breaches'])} of {program['months']} months "
+                         f"{'goes' if len(program['breaches']) == 1 else 'go'} over this limit. The charge that crosses it is declined."
+                         if program["breaches"] else "No month goes over this limit.")}
 
     @staticmethod
     def block_actions(items):
@@ -648,9 +649,11 @@ class Control:
         holders = ([traveller(index, name) for index, name in enumerate(program["cardholders"])]
                    if key == "travel" else [CARDHOLDERS[key] + (program["owner"],)])
         pending = self.pending.setdefault(("card", item), {})
-        limits = [{"amount": plain(program["cap"]), "interval": "MONTHLY"}]
-        if key == "software":
-            limits.append({"amount": plain(program["per_transaction"]), "interval": "PER_TRANSACTION"})
+        # Sent on every card: left out, the sandbox adds its own per-transaction limit (engine.SANDBOX_DEFAULT_PER_TRANSACTION),
+        # which would decline one large cloud charge whatever the monthly limit says.
+        per_transaction = program["per_transaction"] if key == "software" else program["cap"]
+        limits = [{"amount": plain(program["cap"]), "interval": "MONTHLY"},
+                  {"amount": plain(per_transaction), "interval": "PER_TRANSACTION"}]
         payloads = []
         for ref, _, label in holders:
             known = self.store.recall("cardholder:" + ref)
@@ -674,9 +677,12 @@ class Control:
                 "kind": "card", "title": f"Issue {entry['title'][0].lower() + entry['title'][1:]}",
                 "total": plain(program["cap"]), "currency": program["currency"], "per": "a month",
                 "steps": [f"Reuse or create {len(holders)} cardholder{'s' if len(holders) != 1 else ''}",
-                          f"Create {len(holders)} virtual card{'s' if len(holders) != 1 else ''} with the monthly limit"
-                          + (" and the per-transaction limit" if key == "software" else "")],
-                "checks": [warning, "Card numbers, security codes and expiry are never shown here."],
+                          f"Create {len(holders)} virtual card{'s' if len(holders) != 1 else ''} with the monthly limit "
+                          f"and a per-transaction limit of {money(program['currency'], per_transaction)}"],
+                "checks": [warning] + ([] if key == "software" else [
+                    "The per-transaction limit is set to the monthly limit. Left out, the sandbox adds one of "
+                    f"{engine.SANDBOX_DEFAULT_PER_TRANSACTION:,.0f}, which would decline a single large charge."])
+                + ["Card numbers, security codes and expiry are never shown here."],
                 "warning": warning if breaches else "", "replay": self.block_replay(key, program) if key != "travel" else None,
                 "command": "airwallex cards create --confirm", "payload": payloads[0], "count": len(payloads),
                 "dry_run": call_summary(dry), "confirm_label": "Issue in sandbox", "cite": self.pack.card_memo["cite"]}}
@@ -708,9 +714,8 @@ class Control:
         self.pending.pop(("card", item), None)
         rows = [{"label": "Airwallex card" if len(cards) == 1 else f"Card, {card['label']}", "value": card["id"]} for card in cards]
         rows += [{"label": "Status", "value": cards[0]["status"] or ""},
-                 {"label": "Monthly limit", "value": money(program["currency"], program["cap"]) + (" each" if len(cards) > 1 else "")}]
-        if key == "software":
-            rows.append({"label": "Per transaction", "value": money(program["currency"], program["per_transaction"])})
+                 {"label": "Monthly limit", "value": money(program["currency"], program["cap"]) + (" each" if len(cards) > 1 else "")},
+                 {"label": "Per transaction", "value": money(program["currency"], per_transaction)}]
         return self.finish(role, permission, item, entry, {
             "mode": "live", "state": "Issued in sandbox", "status": cards[0]["status"], "kind": "card",
             "title": entry["title"], "id": cards[0]["id"], "request_id": cards[0]["request_id"],
@@ -768,6 +773,7 @@ class Control:
         staged = self.staged
         staged[item] = receipt
         self.store.put("staged", staged)
+        self._sandbox = None  # the Sandbox tab reads the new record back the next time it opens
         title = entry["title"]
         line = {"stage_invoice": f"{handle(role)} staged a draft invoice: {title}.",
                 "finalize_invoice": f"{handle(role)} finalised the invoice: {title}.",
@@ -816,7 +822,7 @@ class Control:
                 done = self.awx.call(("cards", "update"), ids=[obj["awx_id"]], body={"card_status": "CLOSED"},
                                      confirm=True, account=True)
             if done["ok"]:
-                self.store.forget(obj["ref"])
+                self.store.forget(obj["ref"], obj["awx_id"])  # a new run may already hold this ref
         self._sandbox = None
         self.changed("sandbox")
 

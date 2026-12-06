@@ -141,9 +141,13 @@ class Store:
             row = self.db.execute("SELECT * FROM objects WHERE ref = ?", (ref,)).fetchone()
         return dict(row, data=json.loads(row["data"])) if row else None
 
-    def forget(self, ref):
+    def forget(self, ref, awx_id=None):
+        """Drop a remembered object. With awx_id, only if the ref still points at that object."""
         with self.lock:
-            self.db.execute("DELETE FROM objects WHERE ref = ?", (ref,))
+            if awx_id is None:
+                self.db.execute("DELETE FROM objects WHERE ref = ?", (ref,))
+            else:
+                self.db.execute("DELETE FROM objects WHERE ref = ? AND awx_id = ?", (ref, awx_id))
 
     def objects(self):
         with self.lock:

@@ -293,6 +293,7 @@ import addons  # noqa: E402
 import agent  # noqa: E402
 import awx  # noqa: E402
 from control import Control  # noqa: E402
+from store import Store  # noqa: E402
 
 CARD_NUMBER = "4111111111111111"
 
@@ -563,3 +564,36 @@ def test_decision_brief_advises_and_changes_nothing(control, cli):
     control.act("ops", "confirm_golive", params={"date": "2026-12-21"}, confirm=True)
     settled = control.act("cfo", "decision_brief")[1]["result"]["strip"]
     assert settled["label"].startswith("Settled") and "outside December" in settled["text"]
+
+
+@pack_present
+def test_every_card_carries_its_per_transaction_limit(control, cli):
+    """Left out, the sandbox adds its own limit of 10,000, which would decline one AWS charge."""
+    assert control.act("cfo", "approve_card", "card_cloud", confirm=True)[0] == 200
+    assert control.act("ops", "issue_card", "card_software", confirm=True)[0] == 200
+    sent = {data["metadata"]["program"]: data["authorization_controls"]["transaction_limits"]["limits"]
+            for _, data in cli.confirmed("cards create")}
+    limit = lambda key, interval: next(entry["amount"] for entry in sent[key] if entry["interval"] == interval)
+    assert limit("cloud", "PER_TRANSACTION") == limit("cloud", "MONTHLY") == 25000
+    assert limit("cloud", "PER_TRANSACTION") > engine.SANDBOX_DEFAULT_PER_TRANSACTION
+    assert limit("software", "PER_TRANSACTION") == 500 and limit("software", "MONTHLY") == 3000
+    assert engine.card_replay(control.pack, control.policy)["programs"]["cloud"]["largest"]["amount"] == Decimal("23100.00")
+
+
+@pack_present
+def test_a_question_about_go_live_never_records_it(control):
+    for text in ("Is Coastline go-live confirmed?", "has coastline confirmed go-live", "What if go-live is confirmed on 21 Dec?",
+                 "Coastline go-live is not confirmed yet", "Coastline hasn't confirmed go-live"):
+        agent.post(control, "ops", text)
+        assert not control.sim["golive_confirmed"], text
+    agent.post(control, "ops", "Coastline go-live confirmed in writing on 30 Nov 2026")
+    assert control.sim["golive_confirmed"]
+
+
+def test_cleanup_only_forgets_the_object_it_closed(tmp_path):
+    store = Store(tmp_path / "state.db")
+    store.remember("card:card_cloud:cto", "card", "card_new")
+    store.forget("card:card_cloud:cto", "card_old")  # a late clean-up of the last run's card
+    assert store.recall("card:card_cloud:cto")["awx_id"] == "card_new"
+    store.forget("card:card_cloud:cto", "card_new")
+    assert store.recall("card:card_cloud:cto") is None

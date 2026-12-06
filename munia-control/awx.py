@@ -198,10 +198,13 @@ class Airwallex:
     def _error(text):
         """Return (message, api_detail). api_detail is set when Airwallex itself answered."""
         text = (text or "").strip()
-        try:
-            parsed = json.loads(text.splitlines()[-1]) if text else {}
-        except ValueError:
-            parsed = {}
+        parsed = {}
+        for candidate in (text, text.splitlines()[-1] if text else ""):
+            try:
+                parsed = json.loads(candidate) if candidate else {}
+                break
+            except ValueError:
+                continue
         api = (parsed.get("api_response") or {}) if isinstance(parsed, dict) else {}
         body = api.get("body") if isinstance(api.get("body"), dict) else None
         if body:

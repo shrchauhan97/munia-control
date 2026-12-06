@@ -351,6 +351,8 @@ def bank_path_cost(pack):
 PROGRAM_OF_CATEGORY = {"Cloud infrastructure": "cloud", "Advertising": "ads", "Software": "software"}
 PROGRAM_TITLES = {"cloud": "Cloud infrastructure card", "ads": "Advertising card",
                   "software": "Shared software card", "travel": "Sales travel cards"}
+# Seen on the Singapore sandbox on 7 Dec 2026: a card created with a monthly limit only also gets this per-transaction limit.
+SANDBOX_DEFAULT_PER_TRANSACTION = Decimal("10000")
 
 
 def card_replay(pack, policy):
@@ -368,6 +370,7 @@ def card_replay(pack, policy):
         currency = memo[key]["currency"]
         totals = {m: ZERO for m in months}
         rows = defaultdict(list)
+        largest = None
         for tx in pack.card_spend:
             if PROGRAM_OF_CATEGORY.get(tx["category"]) != key:
                 continue
@@ -376,6 +379,8 @@ def card_replay(pack, policy):
                 tx["amount"] / pack.rate(tx["currency"], month) * pack.rate(currency, month))
             totals[month] += value
             rows[month].append(tx["row"])
+            if largest is None or value > largest["amount"]:
+                largest = {"amount": q2(value), "merchant": tx["merchant"], "row": tx["row"], "month": month}
         series = [{"month": m, "total": q2(totals[m]), "over": q2(max(ZERO, totals[m] - caps[key])),
                    "rows": rows[m]} for m in months]
         peak = max(series, key=lambda s: s["total"])
@@ -385,7 +390,7 @@ def card_replay(pack, policy):
             "key": key, "title": PROGRAM_TITLES[key], "owner": memo[key]["owner"], "currency": currency,
             "cap": caps[key], "requested_cap": memo[key]["monthly"], "cards": memo[key]["cards"],
             "series": series, "peak": peak, "breaches": breaches, "months": len(series),
-            "declined_total": q2(sum((s["over"] for s in breaches), ZERO)),
+            "declined_total": q2(sum((s["over"] for s in breaches), ZERO)), "largest": largest,
             "cap_usd": q2(cap_usd), "needs_cfo": cap_usd > threshold,
             "first": series[0]["total"], "growth_percent": q2((peak["total"] / series[0]["total"] - 1) * 100) if series[0]["total"] else ZERO,
         }
@@ -987,7 +992,8 @@ def build_findings(pack, policy, sim, staged=None):
         ceo = (f"December carries Coastline only if go-live is confirmed in writing by {dmy(coastline['latest_for_december'])}. "
                f"A three-week slip moves {money('AUD', coastline['milestone'])} to {dmy(coastline['slip']['due'])}.")
     findings.append({
-        "id": "T2", "title": f"{money('AUD', coastline['milestone'])} that cannot be invoiced yet",
+        "id": "T2", "title": (f"{money('AUD', coastline['milestone'])} that can be invoiced now go-live is confirmed" if confirmed
+                              else f"{money('AUD', coastline['milestone'])} that cannot be invoiced yet"),
         "subject": f"{coastline['customer']}, order {coastline['reference']}",
         "figure": {"value": money("AUD", coastline["milestone"]), "note": "subscription and go-live fee"},
         "state": state,
@@ -1075,6 +1081,13 @@ def build_findings(pack, policy, sim, staged=None):
         {"text": f"Advertising peaked at {money('USD', ads['peak']['total'])} in {month_name(ads['peak']['month'])}.",
          "cite": sheet_cite("Card spend", ads["peak"]["rows"][0])},
     ]
+    big = cloud["largest"]
+    if big and big["amount"] > SANDBOX_DEFAULT_PER_TRANSACTION:
+        card_evidence.insert(2, {
+            "text": (f"The largest single cloud charge is {big['merchant']} at {money('USD', big['amount'])}. A sandbox card created with "
+                     f"a monthly limit only also gets a per-transaction limit of {money('USD', SANDBOX_DEFAULT_PER_TRANSACTION)}, "
+                     "which would decline it whatever the monthly limit says."),
+            "cite": sheet_cite("Card spend", big["row"])})
     if software["over_per_transaction"]:
         names = ", ".join(f"{t['merchant']} {money(t['currency'], t['amount'])}" for t in software["over_per_transaction"])
         card_evidence.append({"text": f"{len(software['over_per_transaction'])} software charges exceed the per-transaction limit: {names}.",
@@ -1094,7 +1107,8 @@ def build_findings(pack, policy, sim, staged=None):
                 "Engineering would find out when production does." if cloud["breaches"] else
                 "At the current limits, six months of real spend clears without a decline."),
         "cfo": (f"Cards above {money('USD', policy['card_approval_threshold_usd'])} a month wait for your approval. Before you approve, "
-                "six months of real spend is replayed against each limit, so the limit is set on evidence."),
+                "six months of real spend is replayed against each limit, so the limit is set on evidence. Every card is issued "
+                "with its per-transaction limit set, so no hidden default declines a large charge."),
         "items": by_finding["T5"], "ask": "Approve CTO Cloud ($25k) & Priya Ads ($8k) cards",
         "replay": {k: {"cap": p["cap"], "currency": p["currency"], "series": p["series"], "peak": p["peak"],
                        "breaches": len(p["breaches"]), "months": p["months"], "declined_total": p["declined_total"],
@@ -1212,7 +1226,8 @@ def board(pack, policy, sim):
                     "arr": [{"currency": k, "acv": v, "count": sum(1 for c in live if c["currency"] == k)}
                             for k, v in sorted(by_currency.items(), key=lambda kv: -to_usd(pack, kv[1], kv[0]))],
                     "payroll_headcount": sum(t["headcount"] for t in pack.teams if "VND" not in t["main_spend"]),
-                    "vietnam_headcount": sum(t["headcount"] for t in pack.teams if "VND" in t["main_spend"])},
+                    "studio_headcount": sum(t["headcount"] for t in pack.teams if "studio" in t["team"].lower()),
+                    "contractor_headcount": sum(t["headcount"] for t in pack.teams if "contractor" in t["team"].lower())},
         "personal_cards": {"total_usd": replay["personal_total_usd"], "reimbursed_sgd": replay["reimbursed_sgd"],
                            "largest": replay["largest_personal"], "transactions": replay["transactions"]},
         "renewals": renewals(pack),

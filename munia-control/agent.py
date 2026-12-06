@@ -46,7 +46,10 @@ def big_number(text):
 def a_date(text, default_year):
     iso = re.search(r"\b(20\d\d)-(\d\d)-(\d\d)\b", text)
     if iso:
-        return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        try:
+            return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        except ValueError:
+            pass
     for pattern, day_group, month_group in ((r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?(?:\s+(20\d\d))?", 1, 2),
                                             (r"\b([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?", 2, 1)):
         for match in re.finditer(pattern, text):
@@ -155,7 +158,11 @@ def route(control, role, raw):
             return reply
         return silent("decision_brief")
     if has(text, r"coastline|190k|190,000|go-?live"):
-        if has(text, r"\b(confirm|confirmed|is live|went live|we are live|we're live|signed off)\b") and has(text, r"go-?live|live"):
+        # A question or a what-if about go-live gets an answer. Only a plain statement records the confirmation.
+        asking = has(text, r"\?|^ (is|has|have|did|does|do|can|could|will|would|when|why|how|what|who|which)\b"
+                           r"|\b(if|not|never|unconfirmed|once|until|whether)\b|n't\b")
+        if (not asking and has(text, r"\b(confirm|confirmed|is live|went live|we are live|we're live|signed off)\b")
+                and has(text, r"go-?live|live")):
             when = a_date(text, pack.coastline["target"].year) or pack.coastline["target"]
             control.act(role, "confirm_golive", params={"date": when.isoformat(), "note": "Posted in #finance-ops."},
                         confirm=True)

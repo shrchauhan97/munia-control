@@ -244,6 +244,9 @@
 
   function citeEl(cite, label) {
     if (!cite) return null;
+    if (cite.kind === 'url' && String(cite.url).startsWith('https://')) {
+      return h('a.cite', { href: cite.url, target: '_blank', rel: 'noopener noreferrer', onclick: (event) => event.stopPropagation() }, label || cite.label);
+    }
     if (cite.kind !== 'sheet' && cite.kind !== 'pdf') return h('span.muted', null, label || cite.label);
     return h('button.cite', { type: 'button', data: { kind: cite.kind }, onclick: (event) => { event.stopPropagation(); openCite(cite); } }, label || cite.label);
   }
@@ -482,7 +485,7 @@
           h('header', null, h('b', null, p.title), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
           barChart(p.series, p.cap, p.currency),
           h('div.verdict', null, h('span.mk.' + (p.breaches ? 'blocked' : 'ready')),
-            p.breaches ? `${p.breaches} of ${p.months} months over, ${money(p.currency, p.declined_total)} declined` : 'No month over the limit'));
+            p.breaches ? `${p.breaches} of ${p.months} months over the limit, by ${money(p.currency, p.declined_total)} in total` : 'No month over the limit'));
       };
       const travel = replay.travel;
       const fields = [
@@ -761,7 +764,9 @@
     if (!sheet) return;
     const p = sheet.preview;
     const done = sheet.phase === 'done';
-    const blocked = p.kind === 'attest' && !sheet.attested;
+    // A write is confirmed only after its dry run passed. Offline rehearsal sends neither.
+    const failedDry = !!p.dry_run && !p.dry_run.ok && p.dry_run.mode !== 'offline';
+    const blocked = (p.kind === 'attest' && !sheet.attested) || failedDry;
     const parts = [
       h('header', null,
         h('div', null, h('h2', null, done && sheet.receipt ? sheet.receipt.title : p.title),
@@ -1128,7 +1133,7 @@
         h('div', null, h('h2.h2', null, 'Company'),
           h('div.panel', null, h('dl.kv.wide', null,
             co.arr.map((a) => kv(`${a.currency} contracts`, `${money(a.currency, a.acv)} a year, ${a.count} customers`)),
-            kv('People', `${co.headcount}: ${co.payroll_headcount} on payroll, ${co.vietnam_headcount} in the Vietnam studio`),
+            kv('People', `${co.headcount}: ${co.payroll_headcount} on payroll, ${co.studio_headcount} in the Vietnam studio, ${co.contractor_headcount} contractors`),
             kv('Company spend on personal cards', `${money('USD', board.personal_cards.total_usd, 0)} across ${board.personal_cards.transactions} charges in six months`),
             kv('Largest personal card', `${board.personal_cards.largest.cardholder}, ${money('USD', board.personal_cards.largest.usd, 0)}`)))))));
   }
@@ -1181,7 +1186,7 @@
           : h('div.panel.pad0', null, funded.length
             ? table(['Currency', { label: 'Available', r: true }, { label: 'Pending', r: true }, { label: 'Total', r: true }],
               funded.map((b) => [b.currency, num(b.available_amount, 2), num(b.pending_amount, 2), num(b.total_amount, 2)]))
-            : h('p.small.pad', null, `${balances.length} currency balances, all at zero.`)),
+            : h('p.small.pad', null, reads.balances && !reads.balances.ok ? `Balances could not be read. ${reads.balances.error || ''}` : `${balances.length} currency balances, all at zero.`)),
         sb && funded.length ? h('p.small', null, `${balances.length - funded.length} other currencies are at zero. `,
           h('button.cite', { onclick: () => openJson('Balances', reads.balances.command, reads.balances.data) }, 'JSON')) : null),
 
@@ -1211,7 +1216,7 @@
           h('li', null, 'The channel agent matches each message to an intent by rule in this build, so the same question always gets the same answer.'),
           h('li', null, 'The role switcher stands in for single sign-on. Roles are checked on the server for every action, and every refusal is written to the audit log.'),
           h('li', null, 'Writes go to the sandbox in three steps: preview with a real dry run, confirm, then a receipt with the Airwallex ID and the request ID.'),
-          h('li', null, 'Payouts, currency conversion and rate locks are refused for every role. A person does those in the Airwallex Dashboard.'),
+          h('li', null, 'Payouts and currency conversion are refused for every role. A person does those in the Airwallex Dashboard. Rate locks are refused too: Airwallex offers them nowhere.'),
           h('li', null, 'If Docker or the network drops, reads fall back to the last live snapshot and say so. Writes are never replayed or invented.'))));
   }
 
@@ -1279,7 +1284,7 @@
       h('div.cols3', null,
         h('div', null, h('h3', null, 'Written to Airwallex'), h('p', null, 'Cards, cardholders, billing customers, products and invoices are created in the Singapore sandbox through the Airwallex CLI. Each receipt carries the Airwallex ID and the request ID.')),
         h('div', null, h('h3', null, 'Calculated, not generated'), h('p', null, 'Every figure comes from code reading the data pack, with the row or page beside it. Roles are checked on the server and every refusal is logged.')),
-        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts, currency conversion and rate locks are refused for every role. A person releases money in the Airwallex Dashboard.'))),
+        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts and currency conversion are refused for every role. A person releases money in the Airwallex Dashboard. Rate locks are offered nowhere.'))),
       h('div.statebar', null, h('span.state', null, h('span.mk.human'), `${d.audit.length} audit entries so far`),
         h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
     const why = () => h('div.slide', null,
@@ -1390,15 +1395,15 @@
       aim: () => aimAction('coastline_golive'), done: () => !!receiptOf('coastline_golive') && !sheetOn('coastline_golive') },
 
     { sec: 'Trap 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
-      say: 'The CFO’s memo sets a limit per card. Before issuing anything, the agent replayed six months of real card spend against those limits. Bars above the line are charges that would have declined.',
+      say: 'The CFO’s memo sets a limit per card. Before issuing anything, the agent replayed six months of real card spend against those limits. A bar above the line is a month where the card would have started declining charges.',
       done: () => S.open.has('T5') },
     { sec: 'Trap 5', role: 'ceo', open: 'T5', title: 'As the CEO, try to approve the cloud card',
       say: 'Anything above the approval threshold needs the CFO. Watch the channel: the agent blocks the CEO and tags the CFO.',
       aim: () => aimAction('card_cloud'), done: blockedFor('ceo'), linger: 2400 },
     { sec: 'Trap 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
       say: phased('card_cloud', 'Same button, different person. The CFO holds this permission.',
-        'The CFO approves with the warning in front of him: at this limit, real spend would have declined. He can issue as asked or raise the limit first. It is his call, and it is recorded.',
-        'A real card in the Airwallex sandbox, active, with its limit. The card number, security code and expiry are never shown.'),
+        'The CFO approves with the warning in front of him: at this limit, a real month went over. He can issue as asked or raise the limit first. It is his call, and it is recorded.',
+        'A real card in the Airwallex sandbox, active, with its monthly limit and a per-transaction limit set on purpose: left out, the sandbox default of 10,000 would decline the AWS charge. The card number, security code and expiry are never shown.'),
       aim: () => aimAction('card_cloud'), done: () => !!receiptOf('card_cloud') && !sheetOn('card_cloud') },
 
     { sec: 'Trap 4', solo: 'T4', open: 'T4', title: 'Open the Vietnam payments',

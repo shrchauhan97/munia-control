@@ -4,11 +4,15 @@ import json
 from pathlib import Path
 
 import engine
+from control import Refusal, call_summary
 from engine import dmy, money
 
 BRIEF = Path(__file__).resolve().parent / "decision_brief.json"
 BACKS = {"hold": "Keep it out", "count": "Count it now"}
 WORDS = ["None", "One", "Two", "Three", "Four", "All five"]
+# Schema fields the data pack already answers, and plain names for the ones it does not.
+ON_FILE = {"entity_type", "bank_country_code", "account_currency", "transfer_method", "type", "company_name", "country_code"}
+DETAIL_WORDS = {"swift_code": "SWIFT code", "state": "province"}
 
 
 def decision_brief(control, role, item=None, params=None, confirm=False):
@@ -71,12 +75,66 @@ def decision_brief(control, role, item=None, params=None, confirm=False):
                  "It approves nothing and lifts no hold.")}}
 
 
+def payee_check(control, role):
+    """What Airwallex needs before each Vietnam payee can be saved, read from its own schema.
+
+    The data pack holds each payee's name, country and currency and none of the bank details.
+    Nothing is created: this build never saves a payee and never sends a payout.
+    """
+    schedule = [row for row in control.pack.schedule["rows"] if row["currency"] == "VND"]
+    calls, needed = [], {}
+    for kind in ("COMPANY", "PERSONAL"):
+        result = control.awx.call(("beneficiary-schemas", "generate"), account=True, flags={
+            "--bank-country-code": "VN", "--account-currency": "VND", "--transfer-method": "LOCAL", "--entity-type": kind})
+        calls.append(result)
+        if not result["ok"]:
+            raise Refusal(502, "RECORDED", f"Airwallex did not return the payee schema. {result.get('error') or ''}".strip())
+        needed[kind] = [DETAIL_WORDS.get(field["key"], field["key"].replace("_", " "))
+                        for field in result["data"]["fields"] if field.get("required") and field["key"] not in ON_FILE]
+    rows = []
+    for row in schedule:
+        kind = "PERSONAL" if "individual" in row["payee"].lower() else "COMPANY"
+        rows.append({"payee": row["payee"], "kind": "Individuals" if kind == "PERSONAL" else "Company",
+                     "details": needed[kind], "cite": row["cite"]})
+    changes = [change for change in engine.supplier_controls(control.pack, control.sim)["bank_changes"] if not change["verified"]]
+    cached = any(call["mode"] == "cached" for call in calls)
+    source = "Airwallex sandbox, beneficiary-schemas generate"
+    subject = "Vietnam payee details"
+    audit_id = control.store.audit(role, "validate_beneficiaries", "RECORDED", subject=subject,
+                                   rule_cited="A payee is saved only from details verified outside email.", source_citation=source,
+                                   detail=f"Schema read for {len(rows)} schedule rows. Nothing was created.")
+    control.say("agent", (f"{control_handle(role)} asked what Airwallex needs before the Vietnam payees can be saved. "
+                          "None of the bank details are in the data pack, so nothing is saved and nothing can be paid yet."),
+                [{"type": "facts", "title": "Payee details still to collect", "cite": schedule[0]["cite"] if schedule else None,
+                  "rows": [{"label": row["payee"], "value": f"{len(row['details'])} details", "note": ", ".join(row["details"])}
+                           for row in rows],
+                  "state": "Nothing created", "tone": "offline", "call": call_summary(calls[-1])}],
+                trace={"intent": "validate_beneficiaries", "sources": [source], "calls": len(calls)})
+    result = {
+        "title": "What Airwallex needs for each Vietnam payee", "cite": schedule[0]["cite"] if schedule else None,
+        "text": ("Before a payee can be saved for a dong payout, Airwallex asks for the details below. The data pack holds each "
+                 "payee's name, country and currency, and none of the bank details."),
+        "columns": ["Payee", "Saved as", "Still to collect"],
+        "rows": [[row["payee"], row["kind"], sentence(", ".join(row["details"]))] for row in rows],
+        "note": (("Read from the last live snapshot of the sandbox schema." if cached else "Read live from the Airwallex sandbox schema.")
+                 + " Nothing was created. This build never saves a payee and never sends a payout.")}
+    if changes:
+        result["strip"] = {"tone": "warn", "label": changes[0]["payee"],
+                           "text": "New bank details arrived by email. They are not used until the CFO records a call-back on a number already on file."}
+    return {"ok": True, "audit_id": audit_id, "result": result}
+
+
+def sentence(text):
+    return text[:1].upper() + text[1:]
+
+
 def control_handle(role):
     return engine.ROLES[role]["handle"] if role in engine.ROLES else "@you"
 
 
 def install(control):
     """Register add-on actions on a Control. Each is added once it has been verified."""
+    control.addons["_beneficiary_check"] = payee_check
     if BRIEF.exists():
         control.addons["decision_brief"] = decision_brief
         control.addons["status:decision_brief"] = lambda _: True

@@ -18,6 +18,7 @@ IMAGE = "airwallex-interview-cli:0.5.2"
 VOLUME = "type=volume,src=airwallex-interview-sandbox-home,dst=/home/node"
 ACCOUNT = "acct_J0L3dTzeOJiBB6sBKOg64Q"
 READ_ACTIONS = {"get", "list", "get-current", "list-summaries", "whoami", "generate", "get-limits"}
+POST_READS = {"generate"}  # reads the API serves over POST, which the CLI only runs with --confirm
 FORBIDDEN = {("auth", "login"), ("auth", "logout"), ("transfers", "create"), ("conversions", "create"),
              ("beneficiaries", "create"), ("beneficiaries", "update"), ("beneficiaries", "delete")}
 
@@ -119,7 +120,7 @@ class Airwallex:
         argv = ["--compact"]
         if dry:
             argv.append("--dry-run")
-        elif confirm and not read:
+        elif (confirm and not read) or action in POST_READS:
             argv.append("--confirm")
         argv += words + ids
         for key, value in (flags or {}).items():

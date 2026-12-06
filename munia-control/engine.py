@@ -56,7 +56,7 @@ PERMISSION_LABELS = {
     "approve_card": "Approve a card above the threshold",
     "issue_card": "Issue a card at or below the threshold",
     "release_payee": "Release a quarantined bank change",
-    "validate_beneficiaries": "Validate beneficiary details",
+    "validate_beneficiaries": "Check payee details with Airwallex",
     "edit_policy": "Change policy limits",
     "sync_xero": "Mirror a draft to Xero",
     "record_usage": "Send usage to the Airwallex meter",
@@ -927,7 +927,7 @@ def build_items(pack, policy, sim, staged):
          {"currency": "VND", "value": controls["total"]}, "human", "Human release only",
          "Prepared and checked here. Released by a person in the Airwallex Dashboard.",
          {"key": "request_payout", "label": "Ask to pay automatically", "permission": "ask"},
-         more=[{"key": "validate_beneficiaries", "label": "Validate beneficiaries", "permission": "validate_beneficiaries"}],
+         more=[{"key": "validate_beneficiaries", "label": "Check payee details", "permission": "validate_beneficiaries"}],
          cite=controls["studio_cite"], sub=f"{len(controls['lines'])} payees, 25th and 28th")
     item("fx_conversion", "T4", "Currency conversion and rate fixing", None, "human", "Human release only",
          "The agent quotes indicative rates. It cannot convert or fix a rate.",

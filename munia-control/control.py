@@ -31,7 +31,7 @@ RULES = {
     "confirm_golive": ("Go-live is confirmed in writing by the delivery owner, not by whoever wants the revenue.",
                        "Coastline order form, page 1"),
     "release_payee": ("A changed bank account is released by the CFO after verification outside email.", ""),
-    "validate_beneficiaries": ("Beneficiary checks are run by Finance.", ""),
+    "validate_beneficiaries": ("Payee checks are run by Finance.", ""),
     "edit_policy": ("Policy limits are owned by the CFO.", "CFO card memo, page 1"),
     "sync_xero": ("Ledger drafts are mirrored by Finance.", ""),
     "record_usage": ("Usage readings are sent by Finance or Engineering.", "Hoshino order form, page 1"),
@@ -40,7 +40,7 @@ ACTION_WORDS = {
     "approve_card": "approve a card above the threshold", "issue_card": "issue a card",
     "stage_invoice": "stage an invoice", "finalize_invoice": "finalise an invoice",
     "confirm_golive": "confirm go-live", "release_payee": "release a changed bank account",
-    "validate_beneficiaries": "run beneficiary checks", "edit_policy": "change policy limits",
+    "validate_beneficiaries": "run payee checks", "edit_policy": "change policy limits",
     "sync_xero": "mirror a draft to Xero", "record_usage": "send a usage reading",
 }
 CARDHOLDERS = {
@@ -734,10 +734,10 @@ class Control:
 
     # --- beneficiaries
     def validate_beneficiaries(self, role):
-        self.guard(role, "validate_beneficiaries", "the beneficiary checks")
+        self.guard(role, "validate_beneficiaries", "the payee check")
         checker = self.addons.get("_beneficiary_check")
         if not checker:
-            raise Refusal(501, "RECORDED", "Beneficiary validation is not wired in this build.")
+            raise Refusal(501, "RECORDED", "The payee check is not part of this build.")
         return checker(self, role)
 
     # --- shared plumbing

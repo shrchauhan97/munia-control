@@ -187,15 +187,11 @@ def route(control, role, raw):
         if has(text, r"\b(update|change|switch|use)\b") and not has(text, r"\bwhat\b|\bwhy\b|\bshow\b"):
             return bank_change_attempt(control, role)
         return bank_change(control)
-    if has(text, r"beneficiar|validate"):
+    if has(text, r"beneficiar|validate|payee details"):
         code, body = control.act(role, "validate_beneficiaries")
-        if code == 200 and body.get("blocks"):
-            reply = Reply("validate_beneficiaries")
-            reply.text, reply.blocks, reply.calls = body["text"], body["blocks"], body.get("calls", 0)
-            return reply.cite("Airwallex sandbox")
         if code not in (200, 403, 409):
             reply = Reply("validate_beneficiaries")
-            reply.text = body.get("message", "The beneficiary checks could not run.")
+            reply.text = body.get("message", "The payee check could not run.")
             return reply
         return silent("validate_beneficiaries")
 

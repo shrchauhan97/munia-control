@@ -363,6 +363,9 @@ class FakeCLI:
             return ok({"card_status": data["card_status"]})
         if "conversion-rates get-current" in text:
             return ok({"rate": 26000.5})
+        if "beneficiary-schemas generate" in text:
+            return ok({"fields": [{"key": key, "required": key != "nickname"}
+                                  for key in ("entity_type", "company_name", "swift_code", "account_number", "nickname")]})
         return ok({"items": []})
 
 
@@ -529,6 +532,18 @@ def test_every_prompt_chip_is_understood(control):
     for chip in agent.CHIPS:
         assert agent.route(control, "ceo", chip["text"]).intent != "fallback", chip["label"]
     assert agent.route(control, "ceo", "What is the weather in Tokyo?").intent == "fallback"
+
+
+@pack_present
+def test_payee_check_reads_the_schema_and_creates_nothing(control, cli):
+    assert control.act("ceo", "validate_beneficiaries", "supplier_run")[0] == 403
+    status, body = control.act("ops", "validate_beneficiaries", "supplier_run")
+    rows = body["result"]["rows"]
+    assert status == 200 and [row[1] for row in rows] == ["Company", "Individuals"]
+    assert rows[0][2] == "SWIFT code, account number"  # only what the data pack does not already hold
+    assert "ML contractor D" in body["result"]["strip"]["label"]
+    assert len(cli.sent) == 2 and all("beneficiary-schemas generate" in text and "--confirm" in text for text, _ in cli.sent)
+    assert last_audit(control)["decision"] == "RECORDED"
 
 
 @pack_present

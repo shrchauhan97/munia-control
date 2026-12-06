@@ -93,7 +93,8 @@ def build_handler(control, port):
             if path == "/api/sandbox":
                 return self.send(200, control.sandbox(refresh=query.get("refresh") == ["1"]))
             if path == "/api/health":
-                return self.send(200, {"ok": True, "awx": control.awx.status(), "epoch": control.store.epoch})
+                return self.send(200, {"ok": True, "app": "munia-control", "awx": control.awx.status(),
+                                       "epoch": control.store.epoch})
             if path == "/api/source":
                 return self.source(query)
             if path == "/api/stream":

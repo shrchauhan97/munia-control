@@ -90,13 +90,16 @@
   };
 
   // A link can open a given view: #tab=board, #role=cfo, #open=T2,T5, #mode=lane, #present=3
-  new URLSearchParams(location.hash.slice(1)).forEach((value, key) => {
+  const linked = new URLSearchParams(location.hash.slice(1));
+  linked.forEach((value, key) => {
     if (key === 'tab' && ['findings', 'board', 'sandbox', 'audit'].includes(value)) S.tab = value;
     if (key === 'mode' && ['finding', 'lane'].includes(value)) S.mode = value;
     if (key === 'role' && ['ceo', 'cfo', 'cto', 'priya', 'ops'].includes(value)) S.role = value;
     if (key === 'open') S.open = new Set(value.split(',').filter(Boolean));
     if (key === 'present' && /^\d+$/.test(value)) S.present = Number(value);
   });
+  // A link to a finding always lands on it, whatever view was open last.
+  if (linked.has('open') && !linked.has('mode')) S.mode = 'finding';
 
   function persist() {
     try {
@@ -1653,7 +1656,9 @@
     }
     if (!location.hash.includes('still')) connect();
     if (S.tab === 'sandbox') loadSandbox(false);
-    const from = new URLSearchParams(location.hash.slice(1)).get('guide');
+    const from = linked.get('guide');
     if (from !== null) startGuide(Math.max(0, (Number(from) || 1) - 1));
+    const landed = S.tab === 'findings' && linked.has('open') && document.getElementById('finding-' + [...S.open][0]);
+    if (landed) landed.scrollIntoView({ block: 'start' });
   })();
 })();

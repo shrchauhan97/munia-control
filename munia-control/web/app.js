@@ -1468,8 +1468,12 @@
       say: 'It reads like SGD 8,000 a month of revenue, but the quote is unsigned and expired. Even the CFO cannot bill it. It stays in pipeline.',
       aim: () => aimAction('orchard'), done: heldNow, linger: 2400 },
 
-    { sec: 'Board', tab: 'board', title: 'The board view: traps 6 and 7',
-      say: 'What the CEO takes to the board: money in and out by currency, with held and unsigned amounts kept apart. The budget unit error is flagged at its source, and there is no bank balance because the data has none.' },
+    { sec: 'Trap 6', solo: 'T6', open: 'T6', title: 'Open the budget that mixes dollars with dong',
+      say: 'Two rows of the budget tab are typed in thousands of dong under a US dollar heading, so the total is several times too large. The bar shows the tab as typed and with the units corrected. The same check catches Redfern, an AUD customer invoiced in SGD.',
+      aim: () => ['#finding-T6 .tool', 'As typed, then corrected'] },
+
+    { sec: 'Board', tab: 'board', title: 'The board view: trap 7',
+      say: 'What the CEO takes to the board: money in and out by currency, with held and unsigned amounts kept apart. It states no bank balance, because the data has no opening one.' },
     { sec: 'Proof', tab: 'audit', title: 'The audit log',
       say: 'Every request in this run: who asked, the rule cited, the decision and the Airwallex receipt. Refusals are logged as carefully as approvals, and rows cannot be edited.' },
     { sec: 'Proof', tab: 'sandbox', title: 'The Airwallex sandbox, read back live',

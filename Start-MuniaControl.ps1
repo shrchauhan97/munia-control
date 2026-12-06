@@ -83,7 +83,7 @@ if ($health -and ([bool]$health.awx.offline -ne [bool]$OfflineRehearsal)) {
 }
 
 if (-not $OfflineRehearsal -and -not (Start-Docker)) {
-    Write-Warning 'Docker is not running, so Airwallex cannot be reached. The app opens on the last live snapshot. Start Docker Desktop, then press Refresh on the Sandbox tab.'
+    Write-Warning 'Docker is not running, so Airwallex cannot be reached. The app opens on the last live snapshot. Start Docker Desktop, then press Read again on the Sandbox tab.'
 }
 
 if (-not $health) {

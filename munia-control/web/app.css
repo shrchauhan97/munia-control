@@ -179,7 +179,7 @@ button.fig:hover { background: var(--panel); }
 .item .acts { display: flex; gap: 8px; justify-content: flex-end; min-width: 132px; }
 .item .strip { grid-column: 1 / -1; }
 .strip { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; padding: 8px 12px; border-left: 2px solid var(--ink-3); background: var(--panel); color: var(--ink-2); animation: fade 220ms var(--ease) backwards; }
-.strip b { color: var(--ink); font-weight: 600; }
+.strip b { color: var(--ink); font-weight: 600; white-space: nowrap; flex: none; }
 .strip.neg { border-left-color: var(--neg); background: var(--neg-tint); }
 .strip.warn { border-left-color: var(--warn); background: var(--warn-tint); }
 .strip.pos { border-left-color: var(--pos); background: var(--pos-tint); }
@@ -538,6 +538,7 @@ h3.gap { margin-top: 22px; }
 .cmp .row { grid-template-columns: 160px minmax(0, 1fr) 132px; }
 .sheet p.small { font-size: 13.5px; color: var(--ink-2); }
 .sheet .strip { align-items: baseline; }
+.sheet > .body > table td:nth-child(-n+2):not(:last-child) { white-space: nowrap; }
 .calls .tbl td, .calls .tbl th { padding-left: 0; }
 @media (max-width: 1340px) {
   .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }

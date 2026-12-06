@@ -283,3 +283,268 @@ def test_hard_gate_wording_is_exact():
     assert engine.HARD_GATE["rate_lock"].startswith(
         "Rate locking isn't available — not through this tool and not on the Airwallex Dashboard.")
     assert engine.HARD_GATE["rate_lock"].endswith("but there's no way to reserve or guarantee a rate.")
+
+
+# ------------------------------------------- the control center, with a fake CLI
+
+import sqlite3  # noqa: E402
+
+import addons  # noqa: E402
+import agent  # noqa: E402
+import awx  # noqa: E402
+from control import Control  # noqa: E402
+
+CARD_NUMBER = "4111111111111111"
+
+
+class FakeCLI:
+    """Stands in for the Airwallex CLI: answers like the sandbox and keeps what it was sent."""
+
+    def __init__(self, fail_card=0):
+        self.sent, self.invoices, self.holders, self.count, self.fail_card = [], {}, [], 0, fail_card
+
+    def new(self, prefix):
+        self.count += 1
+        return f"{prefix}_{self.count}"
+
+    def confirmed(self, words):
+        return [(text, data) for text, data in self.sent if words in text and "--confirm" in text]
+
+    def __call__(self, argv, body, timeout):
+        text = " ".join(argv)
+        data = json.loads(body.decode("utf-8")) if body else None
+        self.sent.append((text, data))
+
+        def ok(payload):
+            return 0, json.dumps(payload), ""
+
+        def refused(message, source):
+            return 1, "", json.dumps({"api_response": {"http_status": 400, "body": {
+                "code": "validation_error", "message": message, "source": source}}})
+
+        if "--dry-run" in argv:
+            return ok({"dry_run": True})
+        if "products create" in text:
+            return ok({"id": self.new("prd")})
+        if "billing-customers create" in text:
+            return ok({"id": self.new("bcus")})
+        if "invoices create" in text:
+            invoice = self.new("inv")
+            self.invoices[invoice] = {"status": "DRAFT", "total": Decimal(0)}
+            return ok({"id": invoice, "status": "DRAFT"})
+        if "invoices line-items add" in text:
+            invoice = argv[argv.index("add") + 1]
+            self.invoices[invoice]["total"] = sum(
+                Decimal(str(line["price"].get("flat_amount") or line["price"]["unit_amount"])) * line["quantity"]
+                for line in data["line_items"])
+            return ok({})
+        if "invoices get" in text or "invoices finalize" in text:
+            invoice = argv[argv.index("get" if "invoices get" in text else "finalize") + 1]
+            if "finalize" in text:
+                self.invoices[invoice]["status"] = "FINALIZED"
+            entry = self.invoices[invoice]
+            return ok({"id": invoice, "status": entry["status"], "total_amount": float(entry["total"]),
+                       "number": "INV-TEST-0001" if entry["status"] == "FINALIZED" else "INV-TEST-DRAFT",
+                       "hosted_url": "https://example.invalid/invoice"})
+        if "cardholders list" in text:
+            return ok({"items": self.holders})
+        if "cardholders create" in text:
+            if " " in data["email"]:
+                return refused("Must be a valid email address.", "email")
+            holder = {"cardholder_id": self.new("holder"), "email": data["email"]}
+            self.holders.append(holder)
+            return ok(holder)
+        if "cards create" in text:
+            if self.fail_card and len(self.confirmed("cards create")) == self.fail_card:
+                self.fail_card = 0
+                return refused("Card issuing is briefly unavailable.", "")
+            return ok({"card_id": self.new("card"), "card_status": "ACTIVE", "card_number": CARD_NUMBER, "cvv": "123"})
+        if "cards update" in text:
+            return ok({"card_status": data["card_status"]})
+        if "conversion-rates get-current" in text:
+            return ok({"rate": 26000.5})
+        return ok({"items": []})
+
+
+@pytest.fixture()
+def cli():
+    return FakeCLI()
+
+
+@pytest.fixture()
+def control(pack, cli, tmp_path):
+    return addons.install(Control(tmp_path, runner=cli, pack=pack))
+
+
+def last_audit(control):
+    return control.store.audit_rows(1)[0]
+
+
+def last_message(control):
+    return control.store.messages()[-1]
+
+
+@pack_present
+def test_ceo_is_blocked_on_the_server_and_the_cfo_is_tagged(control, cli):
+    status, body = control.act("ceo", "approve_card", "card_cloud", confirm=True)
+    assert status == 403 and body["decision"] == "BLOCKED_403" and body["needs"] == ["cfo"]
+    row = last_audit(control)
+    assert (row["actor_role"], row["action"], row["decision"]) == ("ceo", "approve_card", "BLOCKED_403")
+    message = last_message(control)
+    assert message["role"] == "agent" and "@CFO" in message["body"]["text"]
+    assert message["body"]["blocks"][0]["type"] == "denied"
+    assert cli.sent == []  # refused before anything reached Airwallex
+
+
+@pack_present
+def test_policy_holds_apply_to_every_role(control, cli):
+    for role in ("ceo", "cfo", "ops"):
+        for item in ("orchard", "nishikawa_po", "coastline_golive"):
+            status, body = control.act(role, "stage_invoice", item, confirm=True)
+            assert status == 409 and body["decision"] == "HELD_BY_POLICY"
+            assert last_audit(control)["decision"] == "HELD_BY_POLICY"
+    assert cli.sent == []
+
+
+@pack_present
+def test_money_movement_is_refused_for_every_role(control, cli):
+    for role in engine.ROLES:
+        for action, kind in (("request_payout", "payout"), ("request_fx", "fx"), ("request_rate_lock", "rate_lock")):
+            status, body = control.act(role, action)
+            assert status == 403 and body["decision"] == "HARD_GATE_REFUSAL"
+            assert body["message"] == engine.HARD_GATE[kind]
+            assert last_audit(control)["decision"] == "HARD_GATE_REFUSAL"
+    assert not [text for text, _ in cli.sent if "--confirm" in text]
+    for words in (("transfers", "create"), ("conversions", "create"), ("beneficiaries", "create"), ("auth", "login")):
+        with pytest.raises(PermissionError):
+            control.awx.call(words, confirm=True)
+
+
+@pack_present
+def test_golive_then_stage_then_finalise(control, cli):
+    assert control.act("cfo", "confirm_golive", params={"date": "2026-11-30"}, confirm=True)[0] == 403
+    status, body = control.act("ops", "confirm_golive", params={"date": "2026-11-30"})
+    assert status == 200 and body["preview"]["kind"] == "golive" and not control.sim["golive_confirmed"]
+    assert control.act("ops", "confirm_golive", params={"date": "2026-11-30"}, confirm=True)[0] == 200
+    assert control.sim["golive_confirmed"]
+
+    status, body = control.act("cfo", "stage_invoice", "coastline_golive")
+    assert status == 200 and body["preview"]["dry_run"]["mode"] == "dry-run"
+    assert not cli.confirmed("invoices create")  # a preview creates nothing
+    status, body = control.act("cfo", "stage_invoice", "coastline_golive", confirm=True)
+    receipt = body["receipt"]
+    assert status == 200 and receipt["mode"] == "live" and receipt["status"] == "DRAFT" and receipt["id"].startswith("inv_")
+    create = cli.confirmed("invoices create")[0][1]
+    assert create["currency"] == "AUD" and create["days_until_due"] == 14 and create["request_id"] == receipt["request_id"]
+    row = last_audit(control)
+    assert row["decision"] == "APPROVED" and row["airwallex_receipt_id"] == receipt["id"] and row["request_id"]
+
+    assert control.act("ops", "finalize_invoice", "coastline_golive", confirm=True)[0] == 403
+    status, body = control.act("cfo", "finalize_invoice", "coastline_golive", confirm=True)
+    assert status == 200 and body["receipt"]["status"] == "FINALIZED"
+
+
+@pack_present
+def test_hoshino_draft_carries_the_po_number(control, cli):
+    control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
+    create = cli.confirmed("invoices create")[0][1]
+    assert create["metadata"]["po_number"] == "HRG-PO-88213" and "HRG-PO-88213" in create["memo"]
+    assert create["currency"] == "JPY"
+
+
+@pack_present
+def test_a_retry_never_issues_a_second_card(pack, tmp_path):
+    cli = FakeCLI(fail_card=2)
+    control = Control(tmp_path, runner=cli, pack=pack)
+    status, _ = control.act("ops", "issue_card", "card_travel", confirm=True)
+    assert status == 502
+    status, body = control.act("ops", "issue_card", "card_travel", confirm=True)
+    assert status == 200 and body["receipt"]["mode"] == "live"
+    emails = [holder["email"] for holder in cli.holders]
+    assert len(emails) == 6 and len(set(emails)) == 6 and not any(" " in email for email in emails)
+    issued = [data["cardholder_id"] for text, data in cli.confirmed("cards create")]
+    assert len(issued) == 7 and len(set(issued)) == 6  # one refused attempt, then exactly one card per traveller
+
+
+@pack_present
+def test_card_numbers_never_leave_the_adapter(control, cli):
+    status, body = control.act("ops", "issue_card", "card_software", confirm=True)
+    assert status == 200
+    everything = json.dumps([control.state(), control.store.calls(), body], default=str)
+    assert CARD_NUMBER not in everything
+    response = next(call for call in control.store.calls() if "cards create" in call["command"])["response"]
+    assert response["card_number"] == awx.WITHHELD and response["cvv"] == awx.WITHHELD
+
+
+@pack_present
+def test_offline_rehearsal_sends_nothing_and_invents_no_id(pack, cli, tmp_path):
+    control = Control(tmp_path, runner=cli, pack=pack, offline=True)
+    status, body = control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
+    receipt = body["receipt"]
+    assert status == 200 and receipt["mode"] == "rehearsal" and "id" not in receipt
+    assert "nothing was sent" in last_message(control)["body"]["text"].lower()
+    assert cli.sent == []
+
+
+def test_a_login_file_race_is_retried_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(awx.time, "sleep", lambda _: None)
+    answers = [(1, "", "Error: no valid credentials found"), (0, "{}", "")]
+    calls = []
+
+    def flaky(argv, body, timeout):
+        calls.append(argv)
+        return answers[len(calls) - 1]
+
+    result = awx.Airwallex(tmp_path / "snapshot.json", runner=flaky).call(("auth", "whoami"))
+    assert result["ok"] and len(calls) == 2
+
+
+@pack_present
+def test_audit_log_is_append_only_and_survives_a_reset(control):
+    control.act("ceo", "approve_card", "card_cloud")
+    control.act("ops", "confirm_golive", params={"date": "2026-11-30"}, confirm=True)
+    before = control.store.audit_count()
+    with pytest.raises(sqlite3.DatabaseError):
+        control.store.db.execute("UPDATE audit SET decision = 'APPROVED'")
+    with pytest.raises(sqlite3.DatabaseError):
+        control.store.db.execute("DELETE FROM audit")
+    control.reset("cfo")
+    assert control.store.audit_count() == before + 1 and last_audit(control)["action"] == "reset_demo_state"
+    assert not control.sim["golive_confirmed"] and len(control.store.messages()) == 5
+
+
+@pack_present
+def test_reset_cleans_up_what_the_run_created(control, cli):
+    control.act("ops", "issue_card", "card_software", confirm=True)
+    control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
+    made = [entry for entry in control.store.objects() if entry["kind"] in ("invoice", "card")]
+    assert len(made) == 2
+    control.cleanup(made)
+    assert cli.confirmed("invoices delete") and cli.confirmed("cards update")[0][1] == {"card_status": "CLOSED"}
+    assert not [entry for entry in control.store.objects() if entry["kind"] in ("invoice", "card")]
+
+
+@pack_present
+def test_every_prompt_chip_is_understood(control):
+    for chip in agent.CHIPS:
+        assert agent.route(control, "ceo", chip["text"]).intent != "fallback", chip["label"]
+    assert agent.route(control, "ceo", "What is the weather in Tokyo?").intent == "fallback"
+
+
+@pack_present
+def test_decision_brief_advises_and_changes_nothing(control, cli):
+    recorded = json.loads(addons.BRIEF.read_text(encoding="utf-8"))
+    assert len(recorded["lenses"]) == 5
+    for lens in recorded["lenses"]:
+        assert lens["backs"] in addons.BACKS
+        assert not any(character.isdigit() for character in lens["why"])  # figures come from the engine, not the recording
+    status, body = control.act("ceo", "decision_brief")
+    result = body["result"]
+    assert status == 200 and len(result["rows"]) == 5
+    assert "17 Dec 2026" in result["strip"]["text"] and "AUD 13,500" in result["strip"]["text"]
+    assert last_audit(control)["decision"] == "RECORDED"
+    assert find(control.view()["items"], "coastline_golive")["lane"] == "held"
+    assert cli.sent == []
+    control.act("ops", "confirm_golive", params={"date": "2026-12-21"}, confirm=True)
+    settled = control.act("cfo", "decision_brief")[1]["result"]["strip"]
+    assert settled["label"].startswith("Settled") and "outside December" in settled["text"]

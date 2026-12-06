@@ -408,7 +408,10 @@
             ? h('div', { data: { on: 'true' } }, h('div.lab', null, `Confirmed in writing, ${dmy(sc.confirmed.confirmed)}`), h('div.val', null, `Due ${dmy(sc.confirmed.due)}`), verdict(sc.confirmed))
             : h('div', { data: { on: 'false' } }, h('div.lab', null, 'Last day to confirm and still land in December'), h('div.val', null, dmy(sc.latest_for_december)),
               h('div.note', null, `Net ${d.board.coastline.net_days} days from the confirmation`))),
-        h('p.hint', null, 'Dates are calculated from the signed order form. Nothing is invoiced until Ops posts the confirmation.'));
+        h('p.hint', null, 'Dates are calculated from the signed order form. Nothing is invoiced until Ops posts the confirmation.'),
+        d.meta.addons['status:decision_brief'] ? h('div.askrow', null,
+          h('button.btn.small', { data: { cue: 'brief' }, onclick: (event) => openBrief(event.currentTarget) }, 'Get a second opinion'),
+          h('span', null, 'Five recorded lenses on whether December should count it. Advice only.')) : null);
     },
 
     T3(f) {
@@ -596,6 +599,14 @@
     return null;
   }
 
+  // The recorded second opinion: the server posts a summary in the room and returns the full brief.
+  async function openBrief(button) {
+    busy(button, true);
+    const { status, data } = await act('decision_brief', null, null, false);
+    busy(button, false);
+    if (status === 200 && data && data.result) openResult(data.result);
+  }
+
   // ---------------------------------------------------------------- sheet
   function jsonView(value) {
     const pre = h('pre.inset');
@@ -703,6 +714,7 @@
       }
       return [p.text ? h('p', null, p.text) : null,
         p.rows ? table(p.columns || ['Check', 'Result'], p.rows) : null,
+        p.strip ? h('div.strip' + (p.strip.tone ? '.' + p.strip.tone : ''), null, h('b', null, p.strip.label), h('span', null, p.strip.text)) : null,
         p.note ? h('p.small', null, p.note) : null];
     }
     const out = [];
@@ -1355,6 +1367,12 @@
           : 'A three-week slip moves the due date out of December, so the amount is shown as held, not as revenue.';
       },
       aim: () => ['#room [data-cue="chip-4"]', 'Ask the what-if'], done: answered, linger: 2400 },
+    { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'Get a second opinion before anyone decides',
+      say: () => (S.sheet && S.sheet.preview.kind === 'result'
+        ? 'It does not guess a date. It names the one fact that settles the question, and that fact belongs to Ops. It advises and approves nothing.'
+        : 'The CEO and the CFO disagree, so the agent brings a council: five lenses arguing the same question from the same contract terms. It was recorded ahead of time, so no model runs in the room.'),
+      aim: () => ['#finding-T2 [data-cue="brief"]', 'Get a second opinion'],
+      done: () => logged((row) => row.action === 'decision_brief') && !S.sheet },
     { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'As the CEO, try to confirm go-live yourself',
       say: 'The CEO cannot confirm his own revenue. The refusal comes from the server, names the rule, and tags the person who can.',
       aim: () => aimAction('coastline_golive'), done: blockedFor('ceo'), linger: 2400 },

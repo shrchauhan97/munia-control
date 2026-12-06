@@ -1,0 +1,47 @@
+{
+  "recorded": "2026-12-07",
+  "question": "Should Munia's December forecast count Coastline's go-live invoice?",
+  "method": "Five model lenses, each a Claude subagent with a fixed persona, received the same facts sheet: the engine's Coastline figures and the order form's go-live clause. Each was asked to back one option with one reason. No probabilities were asked for or given. 'why' is the reason edited for the screen with figures removed, because the engine supplies every amount and date when the brief is shown. 'said' and 'watch' are the lens's own words.",
+  "lenses": [
+    {
+      "key": "risk",
+      "name": "Risk",
+      "backs": "hold",
+      "why": "If it is counted and go-live slips, the whole amount drops out of the board number after the fact. Held, it still shows as upside.",
+      "said": "If counted, a three-week slip pushes the due date to 4 Jan 2027 and strips AUD 190,000 from the board number. Holding still shows it as upside.",
+      "watch": "Munia's written confirmation that the Coastline helpdesk integration is live in production, posted by 17 Dec 2026."
+    },
+    {
+      "key": "constraints",
+      "name": "Constraints",
+      "backs": "hold",
+      "why": "Munia cannot invoice until it confirms go-live in writing. A board number has to rest on a right to bill, not on a target date.",
+      "said": "Munia cannot invoice the AUD 190,000 until it confirms go-live in writing. A board number must rest on a right to bill, not a target.",
+      "watch": "Munia's written go-live confirmation for the Coastline integration, posted by 17 Dec 2026."
+    },
+    {
+      "key": "customer",
+      "name": "Customer",
+      "backs": "hold",
+      "why": "The bill is triggered by Munia's own written confirmation. Counting it now puts pressure on Munia to confirm before Coastline has seen the integration live.",
+      "said": "Coastline's AUD 190,000 bill is triggered by Munia's own written go-live confirmation. Counting it now pressures Munia to confirm before Coastline sees the helpdesk integration live in production.",
+      "watch": "Coastline itself stating in writing, by 17 Dec 2026, that the helpdesk integration is live in production."
+    },
+    {
+      "key": "market",
+      "name": "Market",
+      "backs": "hold",
+      "why": "After one missed number, a board trusts every later forecast less. Shown as upside, a slip breaks no promise and landing it reads as a win.",
+      "said": "Boards and investors trust every later forecast less after a missed number. Shown as upside, a slip breaks no promise and landing it reads as a win.",
+      "watch": "Munia's written confirmation that the Coastline helpdesk integration is live in production, posted by 17 Dec 2026."
+    },
+    {
+      "key": "growth",
+      "name": "Growth",
+      "backs": "hold",
+      "why": "Counting it raises no invoice. Only the written confirmation does. The board still sees the deal as upside, and the signing instalment can be invoiced today.",
+      "said": "Counting it triggers no invoice; only written go-live confirmation does. The board still sees the deal as upside, and the AUD 10,000 signing instalment can be invoiced today.",
+      "watch": "Munia's written go-live confirmation posted on or before 17 Dec 2026."
+    }
+  ]
+}

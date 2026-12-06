@@ -147,6 +147,13 @@ def route(control, role, raw):
         return card_summary(control)
 
     # ---- Coastline
+    if has(text, r"council|second opinion|decision brief|pre-?mortem|swarm"):
+        code, _ = control.act(role, "decision_brief")
+        if code == 400:
+            reply = Reply("decision_brief")
+            reply.text = "The decision brief is an add-on and has not been recorded for this build."
+            return reply
+        return silent("decision_brief")
     if has(text, r"coastline|190k|190,000|go-?live"):
         if has(text, r"\b(confirm|confirmed|is live|went live|we are live|we're live|signed off)\b") and has(text, r"go-?live|live"):
             when = a_date(text, pack.coastline["target"].year) or pack.coastline["target"]

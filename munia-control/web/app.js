@@ -1465,7 +1465,7 @@
       aim: () => ['#room [data-cue="chip-3"]', 'Ask the what-if'], done: answered, linger: 2400 },
 
     { sec: 'Trap 1', solo: 'T1', open: 'T1', role: 'cfo', title: 'Try to invoice the Orchard quote',
-      say: 'It reads like SGD 8,000 a month of revenue, but the quote is unsigned and expired. Even the CFO cannot bill it. It stays in pipeline.',
+      say: 'It reads like SGD 8,000 a month of revenue, but nobody signed the quote and it lapses on 31 October. Even the CFO cannot bill it. It stays in pipeline.',
       aim: () => aimAction('orchard'), done: heldNow, linger: 2400 },
 
     { sec: 'Trap 6', solo: 'T6', open: 'T6', title: 'Open the budget that mixes dollars with dong',

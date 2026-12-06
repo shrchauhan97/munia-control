@@ -114,6 +114,7 @@ a:hover { text-decoration: underline; }
 .tbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tbl tfoot td { font-weight: 600; border-top: 1px solid var(--line-2); border-bottom: 0; }
 .tbl .sub { display: block; color: var(--ink-3); font-size: 12.5px; }
+.nowrap { white-space: nowrap; }
 
 /* --------------------------------------------------------------- views */
 .view { max-width: 1180px; margin: 0 auto; }
@@ -217,7 +218,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); }
 .chart { padding: 12px 14px 10px; border-left: 1px solid var(--line); min-width: 0; }
 .chart:first-child { border-left: 0; }
-.chart header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.chart header { display: grid; gap: 1px; font-size: 13px; }
 .chart header b { font-weight: 600; }
 .chart header span { color: var(--ink-3); white-space: nowrap; }
 .chart .verdict { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); margin-top: 6px; }
@@ -412,7 +413,11 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .cardlist h3 .btn { margin-left: auto; }
 .audit .tbl { font-size: 13px; }
 .audit .tbl td { padding: 8px 12px 8px 0; }
-.audit td.wrap { white-space: normal; min-width: 180px; }
+.audit .tbl td:nth-child(4) { width: 19%; }
+.audit .tbl td:nth-child(5) { width: 38%; }
+.audit .tbl td:nth-child(6) { width: 28%; }
+.audit .tbl .sub.mono { font-size: 11.5px; overflow-wrap: anywhere; }
+.audit .tbl .awxid { color: var(--ink-2); margin-top: 3px; }
 .audit .id { color: var(--ink-3); }
 .filters { display: flex; gap: 10px; align-items: center; }
 .calls .tbl td { font-size: 13px; }
@@ -534,6 +539,7 @@ h3.gap { margin-top: 22px; }
 .drawer .body.tall .inset { max-height: none; }
 .dates .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .kv.wide { grid-template-columns: 200px minmax(0, 1fr); gap: 7px 14px; font-size: 14px; }
+.kv.conn { grid-template-columns: 116px minmax(0, 1fr); gap: 7px 14px; font-size: 14px; }
 .fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cmp .row { grid-template-columns: 160px minmax(0, 1fr) 132px; }
 .sheet p.small { font-size: 13.5px; color: var(--ink-2); }

@@ -1007,8 +1007,10 @@ def build_findings(pack, policy, sim, staged=None):
              "cite": coastline["last_invoice_cite"]},
         ],
         "ceo": ceo,
-        "cfo": (f"The {money('AUD', coastline['milestone'])} invoice is held until Ops posts the written confirmation. "
-                f"The {money('AUD', coastline['deposit'])} signing instalment is ready to stage today."),
+        "cfo": ((f"Ops posted the written confirmation, so the {money('AUD', coastline['milestone'])} invoice is released to stage. "
+                 if confirmed else
+                 f"The {money('AUD', coastline['milestone'])} invoice is held until Ops posts the written confirmation. ")
+                + f"The {money('AUD', coastline['deposit'])} signing instalment is ready to stage today."),
         "items": by_finding["T2"], "ask": "Can we count Coastline's AUD 190k in December?",
         "scenarios": {"target": coastline["target"], "slip": coastline["slip"], "confirmed": confirmed,
                       "latest_for_december": coastline["latest_for_december"]},

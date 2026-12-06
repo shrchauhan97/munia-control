@@ -408,7 +408,7 @@
         : h('div.note', null, h('span.mk.held'), `Lands in ${monthName(when.month)}`));
       return h('div.tool', null, h('h3', null, 'When the AUD 190,000 falls due'),
         h('div.scn', null,
-          h('div', { data: { on: 'false' } }, h('div.lab', null, `Go-live confirmed ${dmy(sc.target.confirmed)}`), h('div.val', null, `Due ${dmy(sc.target.due)}`), verdict(sc.target)),
+          h('div', { data: { on: 'false' } }, h('div.lab', null, `On the ${dmy(sc.target.confirmed)} target`), h('div.val', null, `Due ${dmy(sc.target.due)}`), verdict(sc.target)),
           h('div', { data: { on: 'false' } }, h('div.lab', null, `Slips three weeks to ${dmy(sc.slip.confirmed)}`), h('div.val', null, `Due ${dmy(sc.slip.due)}`), verdict(sc.slip)),
           sc.confirmed
             ? h('div', { data: { on: 'true' } }, h('div.lab', null, `Confirmed in writing, ${dmy(sc.confirmed.confirmed)}`), h('div.val', null, `Due ${dmy(sc.confirmed.due)}`), verdict(sc.confirmed))
@@ -471,7 +471,7 @@
           run.lines.map((line) => [
             [line.payee, ' ', citeEl(line.cite, 'source')],
             money(line.currency, line.amount),
-            dmy(line.due),
+            h('span.nowrap', null, dmy(line.due)),
             line.flags.length ? line.flags.map((flag) => h('span.sub.flagged', null, flag.text)) : h('span.muted', null, 'No flags'),
           ]),
           ['Total', money('VND', run.total), '', 'Released by a person in the Airwallex Dashboard'])));
@@ -482,7 +482,7 @@
       const chart = (key) => {
         const p = replay[key];
         return h('div.chart', null,
-          h('header', null, h('b', null, p.title), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
+          h('header', null, h('b', null, p.title.replace(/ cards?$/, '')), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
           barChart(p.series, p.cap, p.currency),
           h('div.verdict', null, h('span.mk.' + (p.breaches ? 'blocked' : 'ready')),
             p.breaches ? `${p.breaches} of ${p.months} months over the limit, by ${money(p.currency, p.declined_total)} in total` : 'No month over the limit'));
@@ -1148,15 +1148,20 @@
     const modeWord = { live: 'Live: reading and writing the sandbox', cached: 'Cached: showing the last live snapshot', offline: 'Offline rehearsal: nothing is sent' }[status.mode] || status.mode;
     const list = (read) => (read && read.ok ? (Array.isArray(read.data) ? read.data : ((read.data && read.data.items) || [])) : []);
 
-    const panel = (title, read, cols, rowOf) => {
-      const items = list(read);
+    // The sandbox keeps every closed card and voided invoice. They stay in the JSON and out of the table.
+    const panel = (title, read, cols, rowOf, retired) => {
+      const all = list(read);
+      const items = (retired ? all.filter((item) => !retired[0](item)) : all.slice())
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      const gone = all.length - items.length;
       const note = !read ? '' : !read.ok ? 'unavailable' : `${items.length}, ${read.mode === 'cached' ? 'cached ' + stamp(read.cached_at) : 'live'}`;
       return h('div.panel.cardlist', null,
         h('h3', null, title, h('span', null, note),
           read && read.ok ? h('button.btn.small.quiet', { onclick: () => openJson(title, read.command, read.data) }, 'JSON') : null),
         !read ? h('p.small', null, 'Not read yet.') : !read.ok ? h('p.small', null, read.error)
           : items.length ? h('div.tablewrap', null, table(cols, items.slice(0, 8).map(rowOf))) : h('p.small', null, 'None.'),
-        items.length > 8 ? h('p.small', null, `${items.length - 8} more in the JSON.`) : null);
+        items.length > 8 ? h('p.small', null, `${items.length - 8} more in the JSON.`) : null,
+        gone ? h('p.small', null, `${gone} ${retired[1]} from earlier runs, in the JSON.`) : null);
     };
     const mono = (text) => h('span.mono', null, text || '');
     const ours = (meta) => (meta && meta.munia_demo === 'control-center' ? h('span.sub', null, 'created by this app') : null);
@@ -1164,6 +1169,13 @@
     const balances = list(reads.balances);
     const funded = balances.filter((b) => Number(b.total_amount) || Number(b.available_amount) || Number(b.pending_amount));
     const objects = (sb && sb.objects) || d.objects || [];
+    const made = objects.filter((o) => o.kind === 'invoice' || o.kind === 'card').reverse();
+    const count = (kind, one, many) => {
+      const n = objects.filter((o) => o.kind === kind).length;
+      return n ? `${n} ${n === 1 ? one : many}` : null;
+    };
+    const kept = [count('cardholder', 'cardholder', 'cardholders'), count('billing_customer', 'billing customer', 'billing customers'),
+      count('product', 'product', 'products')].filter(Boolean).join(', ');
     const calls = (sb && sb.calls) || [];
 
     return h('div.view', null,
@@ -1172,13 +1184,14 @@
           h('p', null, 'Read from, and written to, the Singapore sandbox through the Airwallex CLI. Nothing on this page is Munia’s money.')),
         h('button.btn.small', { disabled: S.sandboxBusy || status.offline, onclick: () => loadSandbox(true) }, S.sandboxBusy ? h('span.spin') : null, S.sandboxBusy ? 'Reading' : 'Read again')),
       h('div.grid2', null,
-        h('div.panel', null, h('h3.h3', null, 'Connection'), h('dl.kv.wide', null,
+        h('div.panel', null, h('h3.h3', null, 'Connection'), h('dl.kv.conn', null,
           kv('Mode', modeWord), kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
           kv('Last live call', stamp(status.last_live)), kv('Snapshot saved', stamp(status.snapshot_at)), kv('Last error', status.error))),
-        h('div.panel.cardlist', null, h('h3', null, 'Created by this app', h('span', null, String(objects.length))),
-          objects.length ? h('div.tablewrap', null, table(['Kind', 'Airwallex ID', 'Created'],
-            objects.map((o) => [o.kind.replace(/_/g, ' '), mono(o.awx_id), stamp(o.created_at)])))
-            : h('p.small', null, 'Nothing yet. Stage an invoice or issue a card and it is listed here with its Airwallex ID.'))),
+        h('div.panel.cardlist', null, h('h3', null, 'Created in this run', h('span', null, String(made.length))),
+          made.length ? h('div.tablewrap', null, table(['Kind', 'Airwallex ID', 'Created'],
+            made.map((o) => [o.kind, mono(o.awx_id), h('span.nowrap', null, stamp(o.created_at))])))
+            : h('p.small', null, 'Nothing yet. Stage an invoice or issue a card and it is listed here with its Airwallex ID.'),
+          kept ? h('p.small', null, `Reused from earlier runs: ${kept}.`) : null)),
 
       h('section.section', null, h('h2', null, 'Sandbox test balances'),
         h('p.take', null, 'Test funds that came with the sandbox. They are kept apart from Munia’s flows and are never used in a forecast.'),
@@ -1193,8 +1206,10 @@
       h('section.section', null, h('h2', null, 'Records in the sandbox'),
         h('div.grid2', null,
           panel('Invoices', reads.invoices, ['Number', 'Customer', { label: 'Total', r: true }, 'Status'],
-            (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status]),
-          panel('Cards', reads.cards, ['Card', 'Status', 'Airwallex ID'], (c) => [c.nick_name || c.brand || 'Card', c.card_status, mono(c.card_id)]),
+            (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status],
+            [(i) => i.status === 'VOIDED', 'voided']),
+          panel('Cards', reads.cards, ['Card', 'Status', 'Airwallex ID'], (c) => [c.nick_name || c.brand || 'Card', c.card_status, mono(c.card_id)],
+            [(c) => c.card_status === 'CLOSED', 'closed']),
           panel('Billing customers', reads.customers, ['Name', 'Currency', 'Airwallex ID'], (c) => [[c.name, ours(c.metadata)], c.default_billing_currency || '', mono(c.id)]),
           panel('Cardholders', reads.cardholders, ['Email', 'Status', 'Type'], (c) => [c.email, c.status, c.type]),
           panel('Products', reads.products, ['Name', 'Airwallex ID'], (p) => [[p.name, ours(p.metadata)], mono(p.id)]),
@@ -1241,15 +1256,16 @@
         h('div.seg', { role: 'group', 'aria-label': 'Filter' }, filters.map(([key, text]) => h('button', {
           'aria-pressed': String(S.auditFilter === key), onclick: () => { S.auditFilter = key; renderWork(); } }, text)))),
       rows.length ? h('div.ticks', null, ticks(), h('div.tablewrap.padded', null, table(
-        ['#', 'Time', 'Actor', 'Action', 'Decision', 'Rule cited', 'Source', 'Request and receipt'],
+        ['#', 'Time', 'Actor', 'Action', 'Decision and receipt', 'Rule and source'],
         rows.map((row) => {
           const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
           return [
             h('span.mono.id', null, row.id), h('span.num', null, stamp(row.at)), d.roles[row.actor_role] ? d.roles[row.actor_role].handle : row.actor_role,
             [label(row.action), h('span.sub', null, row.subject)],
-            [stateEl(tone, word), row.detail ? h('span.sub', null, row.detail) : null],
-            row.rule_cited || '', row.source_citation || '',
-            [row.airwallex_receipt_id ? h('span.mono', null, row.airwallex_receipt_id) : null, row.request_id ? h('span.sub.mono', null, row.request_id) : null],
+            [stateEl(tone, word), row.detail ? h('span.sub', null, row.detail) : null,
+              row.airwallex_receipt_id ? h('span.sub.mono.awxid', { title: 'Airwallex record' }, row.airwallex_receipt_id) : null,
+              row.request_id ? h('span.sub.mono', { title: 'Airwallex request' }, 'request ' + row.request_id) : null],
+            [row.rule_cited || '', row.source_citation ? h('span.sub', null, row.source_citation) : null],
           ];
         }))))
         : h('p.small', null, d.audit.length ? 'No rows match this filter.' : 'Nothing has been decided yet in this database. Try an approval as the CEO.'));

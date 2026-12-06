@@ -555,7 +555,7 @@ class Control:
         if self.awx.offline:
             return self.finish(role, "stage_invoice", item, entry, {
                 "mode": "rehearsal", "state": "Rehearsed, not sent", "status": "REHEARSED", "kind": "invoice",
-                "title": entry["title"], "request_id": create["request_id"], "command": "airwallex invoices create --confirm",
+                "title": entry["title"], "command": "airwallex invoices create --confirm",
                 "rows": [{"label": "Total", "value": money(spec["currency"], spec["total"])},
                          {"label": "Sent to Airwallex", "value": "No. Offline rehearsal."}]}, spec["cite"])
         calls = []
@@ -694,7 +694,7 @@ class Control:
         if self.awx.offline:
             return self.finish(role, permission, item, entry, {
                 "mode": "rehearsal", "state": "Rehearsed, not sent", "status": "REHEARSED", "kind": "card",
-                "title": entry["title"], "request_id": payloads[0]["request_id"], "command": "airwallex cards create --confirm",
+                "title": entry["title"], "command": "airwallex cards create --confirm",
                 "rows": [{"label": "Monthly limit", "value": money(program["currency"], program["cap"])},
                          {"label": "Sent to Airwallex", "value": "No. Offline rehearsal."}], "warning": warning if breaches else ""},
                 self.pack.card_memo["cite"])

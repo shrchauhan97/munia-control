@@ -1,4 +1,5 @@
 """Add-ons around the core control center. Each one is optional and says so when absent."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 import json
 from pathlib import Path
@@ -140,7 +141,8 @@ def local_json(url):
 
 def side_apps(_control=None):
     """The two earlier builds, when they run beside this one. Their status is read and nothing is sent to them."""
-    coastline = local_json("http://127.0.0.1:8765/api/state")
+    with ThreadPoolExecutor(2) as pool:  # both at once: a stopped add-on then costs one short wait, not two
+        coastline, board = pool.map(local_json, ("http://127.0.0.1:8765/api/state", "http://127.0.0.1:8772/state"))
     if coastline is not None and not isinstance(coastline.get("xero"), dict):
         coastline = None
     lines = []
@@ -154,7 +156,6 @@ def side_apps(_control=None):
                          f"due {dmy(date.fromisoformat(draft['due']))}.")
         except (KeyError, TypeError, ValueError):
             pass
-    board = local_json("http://127.0.0.1:8772/state")
     return [
         {"key": "coastline", "name": "Coastline date model with Xero draft sync", "url": "http://localhost:8765",
          "running": coastline is not None, "lines": lines,

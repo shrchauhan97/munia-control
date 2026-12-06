@@ -488,6 +488,7 @@ def test_offline_rehearsal_sends_nothing_and_invents_no_id(pack, cli, tmp_path):
     status, body = control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
     receipt = body["receipt"]
     assert status == 200 and receipt["mode"] == "rehearsal" and "id" not in receipt
+    assert "request_id" not in receipt and last_audit(control)["request_id"] == ""  # no request reached Airwallex
     assert "nothing was sent" in last_message(control)["body"]["text"].lower()
     assert cli.sent == []
 

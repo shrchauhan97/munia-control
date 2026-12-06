@@ -1177,6 +1177,13 @@
     const kept = [count('cardholder', 'cardholder', 'cardholders'), count('billing_customer', 'billing customer', 'billing customers'),
       count('product', 'product', 'products')].filter(Boolean).join(', ');
     const calls = (sb && sb.calls) || [];
+    const sideApp = (app) => h('div.panel.sideapp', null,
+      h('h3.h3', null, app.name),
+      stateEl(app.running ? 'ready' : 'offline', app.running ? 'Running' : 'Not running'),
+      h('p', null, app.what),
+      app.lines.map((line) => h('p.small', null, line)),
+      app.running ? h('a.btn.small', { href: app.url, target: '_blank', rel: 'noopener' }, 'Open in a new tab')
+        : h('p.small', null, 'Start it with ', h('span.mono', null, '.\\Start-MuniaControl.ps1 -AddOns')));
 
     return h('div.view', null,
       h('div.view-head', null,
@@ -1217,6 +1224,10 @@
             const bank = ((b.beneficiary || {}).bank_details) || {};
             return [bank.account_name || b.nickname || '', bank.bank_country_code || '', bank.account_currency || ''];
           }))),
+
+      sb && sb.side_apps && sb.side_apps.length ? h('section.section', null, h('h2', null, 'Add-ons'),
+        h('p.take', null, 'Two earlier builds that run beside this one, each in its own tab. This page reads their status and sends them nothing.'),
+        h('div.grid2', null, sb.side_apps.map(sideApp))) : null,
 
       h('section.section', null, h('h2', null, 'CLI calls from this app'),
         h('p.take', null, 'Every write and dry run, newest first. Card numbers, security codes and expiry dates are withheld before a result leaves the adapter.'),

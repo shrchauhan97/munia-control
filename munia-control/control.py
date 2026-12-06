@@ -792,8 +792,9 @@ class Control:
         if refresh or self._sandbox is None:
             self._sandbox = self.awx.snapshot()
             self.changed("sandbox")
+        side_apps = self.addons.get("_side_apps")
         return plain({"status": self.awx.status(), "reads": self._sandbox, "calls": self.store.calls(),
-                      "objects": self.store.objects()})
+                      "objects": self.store.objects(), "side_apps": side_apps(self) if side_apps else []})
 
     def addon_status(self):
         return {name: probe(self) for name, probe in self.addons.items() if name.startswith("status:")}
@@ -815,9 +816,9 @@ class Control:
         """Tidy what the last run created: delete drafts, void finalised invoices, close cards."""
         for obj in objects:
             if obj["kind"] == "invoice":
-                done = self.awx.call(("invoices", "delete"), ids=[obj["awx_id"]], confirm=True)
-                if not done["ok"]:
-                    done = self.awx.call(("invoices", "void"), ids=[obj["awx_id"]], confirm=True)
+                # Airwallex deletes a draft and refuses to delete an issued invoice, so that one is voided.
+                verb = "delete" if obj["data"].get("status") == "DRAFT" else "void"
+                done = self.awx.call(("invoices", verb), ids=[obj["awx_id"]], confirm=True)
             else:
                 done = self.awx.call(("cards", "update"), ids=[obj["awx_id"]], body={"card_status": "CLOSED"},
                                      confirm=True, account=True)

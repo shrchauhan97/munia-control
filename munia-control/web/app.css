@@ -550,3 +550,7 @@ h3.gap { margin-top: 22px; }
   .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pair, .grid2 { grid-template-columns: minmax(0, 1fr); gap: 22px; }
 }
+.sideapp { display: grid; gap: 8px; justify-items: start; }
+.sideapp .h3 { margin-bottom: 0; }
+.sideapp > p:not(.small) { color: var(--ink-2); font-size: 14px; }
+.sideapp a.btn { margin-top: 4px; color: var(--ink); text-decoration: none; }

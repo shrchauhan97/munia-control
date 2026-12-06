@@ -223,7 +223,7 @@ def route(control, role, raw):
         code, body = control.act(role, "sync_xero", "coastline_golive")
         if code == 400:
             reply = Reply("xero")
-            reply.text = "The Xero mirror is an add-on and is not connected in this run."
+            reply.text = xero_status(control)
             return reply
         return silent("sync_xero")
 
@@ -245,6 +245,17 @@ def silent(intent):
     reply = Reply(intent)
     reply.silent = True
     return reply
+
+
+def xero_status(control):
+    """The ledger mirror lives in the Coastline add-on. This room reads its status and sends it nothing."""
+    side_apps = control.addons.get("_side_apps")
+    coastline = next((app for app in side_apps(control) if app["key"] == "coastline"), None) if side_apps else None
+    if not coastline or not coastline["running"]:
+        return ("The Xero mirror is an add-on and is not running beside this room. "
+                "This room sends nothing to a ledger.")
+    return " ".join(["The Xero mirror runs in the Coastline add-on, in its own tab.", *coastline["lines"],
+                     "This room sends nothing to Xero. The link is on the Sandbox tab."])
 
 
 def control_handle(role):

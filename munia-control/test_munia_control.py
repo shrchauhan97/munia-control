@@ -527,6 +527,11 @@ def test_reset_cleans_up_what_the_run_created(control, cli):
     assert cli.confirmed("invoices delete") and cli.confirmed("cards update")[0][1] == {"card_status": "CLOSED"}
     assert not [entry for entry in control.store.objects() if entry["kind"] in ("invoice", "card")]
 
+    control.act("cfo", "stage_invoice", "hoshino_q1", confirm=True)
+    control.act("cfo", "finalize_invoice", "hoshino_q1", confirm=True)
+    control.cleanup([entry for entry in control.store.objects() if entry["kind"] == "invoice"])
+    assert len(cli.confirmed("invoices delete")) == 1 and len(cli.confirmed("invoices void")) == 1  # an issued invoice is voided
+
 
 @pack_present
 def test_every_prompt_chip_is_understood(control):
@@ -597,3 +602,19 @@ def test_cleanup_only_forgets_the_object_it_closed(tmp_path):
     assert store.recall("card:card_cloud:cto")["awx_id"] == "card_new"
     store.forget("card:card_cloud:cto", "card_new")
     assert store.recall("card:card_cloud:cto") is None
+
+
+@pack_present
+def test_the_xero_add_on_is_read_and_never_written(control, cli, monkeypatch):
+    seen = []
+    state = {"xero": {"connected": True, "org": "Demo Company (Global)"},
+             "receipt": {"checkedAt": "2026-12-03T05:31:08+00:00", "number": "MUNIA-DEMO-COASTLINE-0421",
+                         "date": "2026-11-30", "due": "2026-12-14"}}
+    monkeypatch.setattr(addons, "local_json", lambda url: seen.append(url) or (state if ":8765" in url else None))
+    coastline, board = addons.side_apps()
+    assert coastline["running"] and not board["running"]
+    assert "go-live 30 Nov 2026, due 14 Dec 2026" in coastline["lines"][1]
+    assert "Demo Company (Global)" in agent.route(control, "cfo", "Is this in Xero?").text
+    assert all(url.startswith("http://127.0.0.1:") for url in seen) and cli.sent == []
+    monkeypatch.setattr(addons, "local_json", lambda url: None)
+    assert "not running" in agent.route(control, "cfo", "Is this in Xero?").text

@@ -1,7 +1,8 @@
 """Add-ons around the core control center. Each one is optional and says so when absent."""
-from datetime import date
+from datetime import date, datetime
 import json
 from pathlib import Path
+import urllib.request
 
 import engine
 from control import Refusal, call_summary
@@ -124,6 +125,46 @@ def payee_check(control, role):
     return {"ok": True, "audit_id": audit_id, "result": result}
 
 
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def local_json(url):
+    """Read one of the side apps on this machine. None when it is not running."""
+    try:
+        with LOCAL.open(url, timeout=0.4) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def side_apps(_control=None):
+    """The two earlier builds, when they run beside this one. Their status is read and nothing is sent to them."""
+    coastline = local_json("http://127.0.0.1:8765/api/state")
+    if coastline is not None and not isinstance(coastline.get("xero"), dict):
+        coastline = None
+    lines = []
+    if coastline:
+        xero, draft = coastline["xero"], coastline.get("receipt") or {}
+        lines.append(f"Xero is connected to {xero['org']}." if xero.get("connected") and xero.get("org")
+                     else "Xero is not connected, so the invoice there is a local preview.")
+        try:
+            lines.append(f"Last draft read back from Xero on {dmy(datetime.fromisoformat(draft['checkedAt']).astimezone().date())}: "
+                         f"{draft['number']}, go-live {dmy(date.fromisoformat(draft['date']))}, "
+                         f"due {dmy(date.fromisoformat(draft['due']))}.")
+        except (KeyError, TypeError, ValueError):
+            pass
+    board = local_json("http://127.0.0.1:8772/state")
+    return [
+        {"key": "coastline", "name": "Coastline date model with Xero draft sync", "url": "http://localhost:8765",
+         "running": coastline is not None, "lines": lines,
+         "what": "Move the go-live date and one draft invoice is updated in a Xero demo company, then read back."},
+        {"key": "boardroom", "name": "Board rehearsal of the July double payment", "url": "http://127.0.0.1:8772",
+         "running": board is not None and "phase" in board, "lines": [],
+         "what": "Replays the 30 July contractor payment for a board vote and tests a lookback rule on 30 recorded payments."},
+    ]
+
+
 def sentence(text):
     return text[:1].upper() + text[1:]
 
@@ -135,6 +176,7 @@ def control_handle(role):
 def install(control):
     """Register add-on actions on a Control. Each is added once it has been verified."""
     control.addons["_beneficiary_check"] = payee_check
+    control.addons["_side_apps"] = side_apps
     if BRIEF.exists():
         control.addons["decision_brief"] = decision_brief
         control.addons["status:decision_brief"] = lambda _: True

@@ -332,7 +332,7 @@ class Control:
 
     # --- policy and staged inputs
     def set_policy(self, role, changes):
-        self.guard(role, "edit_policy", "the policy limits")
+        self.guard(role, "edit_policy", "the policy change")
         try:
             policy, changed = engine.clean_policy(changes, self.policy)
         except ValueError as problem:
@@ -641,7 +641,11 @@ class Control:
                    also=[name for name in (named(other) for other in others if other != item) if name])
         if self.staged.get(item):
             return {"ok": True, "already": True, "receipt": self.staged[item]}
-        holders = ([(name.lower(), f"munia-sales-{name.lower()}@example.invalid", name) for name in program["cardholders"]]
+        def traveller(index, name):
+            ref = slug(name) or f"traveller_{index + 1}"
+            return ref, f"munia-sales-{ref.replace('_', '-')}@example.invalid", name
+
+        holders = ([traveller(index, name) for index, name in enumerate(program["cardholders"])]
                    if key == "travel" else [CARDHOLDERS[key] + (program["owner"],)])
         pending = self.pending.setdefault(("card", item), {})
         limits = [{"amount": plain(program["cap"]), "interval": "MONTHLY"}]
@@ -660,8 +664,9 @@ class Control:
                 "program": {"purpose": "COMMERCIAL"}, "metadata": dict(TAG, program=key)})
         breaches = len(program["breaches"])
         unit = "person-months" if key == "travel" else "months"
-        warning = (f"Replay of April to September: {breaches} of {program['months']} {unit} exceed this limit, "
-                   f"{money(program['currency'], program['declined_total'])} in total. Issued as is, those charges decline."
+        warning = (f"Replay of April to September: {breaches} of {program['months']} {unit} "
+                   f"{'exceeds' if breaches == 1 else 'exceed'} this limit, by "
+                   f"{money(program['currency'], program['declined_total'])} in total. Issued as is, charges over the limit decline."
                    if breaches else f"Replay of April to September: no {unit} exceed this limit.")
         if not confirm:
             dry = self.awx.call(("cards", "create"), body=payloads[0], dry=True, account=True)
@@ -688,6 +693,12 @@ class Control:
                 self.pack.card_memo["cite"])
         calls, cards = [], []
         for (ref, email, label), payload in zip(holders, payloads):
+            issued = self.store.recall(f"card:{item}:{ref}")
+            if issued and issued.get("epoch") == self.store.epoch:
+                # A retry after a partial failure must not issue the same person a second card.
+                cards.append({"id": issued["awx_id"], "status": (issued.get("data") or {}).get("status"), "label": label,
+                              "request_id": payload["request_id"]})
+                continue
             payload["cardholder_id"] = self.ensure_cardholder(ref, email, calls)
             made = self.send(("cards", "create"), payload, calls, account=True)
             card_id = made["data"].get("card_id")

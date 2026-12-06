@@ -204,12 +204,13 @@
     $('#top').replaceChildren(
       h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia'), h('span', null, 'Finance control center')),
       h('nav.tabs', { role: 'tablist', 'aria-label': 'Views' }, tabs.map(([key, label, count]) => h('button.tab', {
-        role: 'tab', 'aria-selected': String(S.tab === key), onclick: () => setTab(key),
+        role: 'tab', 'aria-selected': String(S.tab === key), data: { cue: 'tab-' + key }, onclick: () => setTab(key),
       }, label, count ? h('span.count', null, count) : null))),
       h('div.top-right', null,
         h('button.status', { title: awx.error || `Account ${awx.account}`, onclick: () => setTab('sandbox') }, h('span.mk.' + status[0]), status[1]),
+        h('button.btn.small', { 'aria-pressed': String(G.on), title: 'A guided run: what to say and where to click', onclick: () => (G.on ? stopGuide() : startGuide(0)) }, 'Guide'),
         h('button.btn.small', { onclick: () => openPresent(0) }, 'Present'),
-        h('button.btn.small.quiet', { onclick: askReset }, 'Reset')));
+        h('button.btn.small.quiet', { data: { cue: 'reset' }, onclick: askReset }, 'Reset')));
   }
 
   // ----------------------------------------------------------------- work
@@ -241,7 +242,7 @@
   function citeEl(cite, label) {
     if (!cite) return null;
     if (cite.kind !== 'sheet' && cite.kind !== 'pdf') return h('span.muted', null, label || cite.label);
-    return h('button.cite', { type: 'button', onclick: (event) => { event.stopPropagation(); openCite(cite); } }, label || cite.label);
+    return h('button.cite', { type: 'button', data: { kind: cite.kind }, onclick: (event) => { event.stopPropagation(); openCite(cite); } }, label || cite.label);
   }
 
   function table(cols, rows, foot) {
@@ -255,7 +256,7 @@
   // ------------------------------------------------------------- findings
   function viewFindings() {
     const d = S.data;
-    const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
+    const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), data: { cue: 'mode-' + key }, onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
     return h('div.view', null,
       h('div.view-head', null,
         h('div', null,
@@ -331,7 +332,7 @@
 
   function actionButton(item, action, lead) {
     const strong = lead && can(action.permission) && !action.key.startsWith('request_') && action !== TRY[item.id];
-    return h('button.btn.small' + (strong ? '.primary' : ''), { onclick: (event) => runAction(event.currentTarget, item.id, action) }, action.label);
+    return h('button.btn.small' + (strong ? '.primary' : ''), { data: { cue: `act-${item.id}-${action.key}` }, onclick: (event) => runAction(event.currentTarget, item.id, action) }, action.label);
   }
 
   function itemRow(item) {
@@ -863,16 +864,16 @@
       h('div.room-title', null, h('b', null, '#finance-ops'), h('span', null, 'CEO, CFO, CTO, Priya, Ops and AgentOS')),
       h('div.as', null, h('span', null, 'Speaking as'),
         h('div.seg', { role: 'group', 'aria-label': 'Speaking as' }, Object.keys(d.roles).map((role) => h('button', {
-          'aria-pressed': String(S.role === role), title: d.roles[role].title, onclick: () => setRole(role),
+          'aria-pressed': String(S.role === role), title: d.roles[role].title, data: { cue: 'role-' + role }, onclick: () => setRole(role),
         }, d.roles[role].name)))));
-    if (!S.el.chips.childElementCount) S.el.chips.append(...(d.chips || []).map(chipEl));
+    if (!S.el.chips.childElementCount) S.el.chips.append(...(d.chips || []).map((chip, i) => chipEl(chip, 'chip-' + i)));
     S.el.input.placeholder = `Message #finance-ops as ${handle(S.role)}`;
   }
 
   // A prompt chip shows a short label and sends the full question. Older saved messages hold plain strings.
-  function chipEl(chip) {
+  function chipEl(chip, cue) {
     const text = typeof chip === 'string' ? chip : chip.text;
-    return h('button.chip', { title: text, onclick: () => send(text) }, typeof chip === 'string' ? chip : chip.label);
+    return h('button.chip', { title: text, data: cue ? { cue } : {}, onclick: () => send(text) }, typeof chip === 'string' ? chip : chip.label);
   }
 
   async function send(text) {
@@ -1032,7 +1033,7 @@
           foot(block.note ? h('span', null, block.note) : null, citeEl(block.cite)));
       }
       case 'chips':
-        return h('div.chips.inline', null, block.chips.map(chipEl));
+        return h('div.chips.inline', null, block.chips.map((chip) => chipEl(chip)));
       default:
         return null;
     }
@@ -1266,7 +1267,16 @@
         h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts, currency conversion and rate locks are refused for every role. A person releases money in the Airwallex Dashboard.'))),
       h('div.statebar', null, h('span.state', null, h('span.mk.human'), `${d.audit.length} audit entries so far`),
         h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
-    return [cover, ...d.findings.map(finding), close];
+    const why = () => h('div.slide', null,
+      h('div.idx', null, 'Why the agent sits in the channel'),
+      h('h1', null, 'The newest hire works in the room where money gets discussed'),
+      h('div.cols3', null,
+        h('div', null, h('h3', null, 'Where the team already is'), h('p', null, 'This room stands in for Slack, Teams, or the company’s ChatGPT or Claude workspace. AgentOS reaches Airwallex through its CLI and its MCP server, so the same agent can sit in any of them, for everyone in the company.')),
+        h('div', null, h('h3', null, 'Roles, a record, and no memory to trust'), h('p', null, 'Who is asking decides what the agent will do, and that is checked on the server. Every request leaves a row with the rule and the receipt. Each answer is rebuilt from the documents and Airwallex, never from what was said earlier in the chat.')),
+        h('div.cfo', null, h('h3', null, 'Agent prepares, people approve'), h('p', null, 'The agent does the reading, matching and drafting. The CEO, CFO and Ops review together and approve in the thread. One place holds what was asked, what was checked and what was sent.'))),
+      h('div.statebar', null, h('span.state', null, h('span.mk.human'), 'In this build the channel is local. The role checks, audit log and Airwallex calls are real.'),
+        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What is real in this build')));
+    return [cover, ...d.findings.map(finding), why, close];
   }
 
   function renderPresent() {
@@ -1289,12 +1299,316 @@
           h('button.btn.small', { disabled: S.present === deck.length - 1, onclick: () => go(1) }, 'Next')))));
   }
 
+  // ---------------------------------------------------------------- guide
+  // A run of show laid over the live app. Each step says what to say and points at the control to click,
+  // and the run moves on once the thing has actually happened on the server.
+  const G = { on: false, i: 0, base: { audit: 0, message: 0 }, hold: false, doneAt: 0, flag: false,
+    aimed: '', aimAt: 0, settled: false, label: '', shown: '', frame: 0, timer: 0, bar: null, cue: null };
+
+  const itemOf = (id) => S.data.items.find((entry) => entry.id === id) || {};
+  const findingOf = (id) => S.data.findings.find((entry) => entry.id === id) || {};
+  const logged = (test) => S.data.audit.some((row) => row.id > G.base.audit && test(row));
+  const answered = () => S.data.messages.some((message) => message.id > G.base.message && message.role === 'agent');
+  const sheetOn = (item) => !!S.sheet && S.sheet.itemId === item;
+  const blockedFor = (role) => () => logged((row) => row.decision === 'BLOCKED_403' && row.actor_role === role);
+  const heldNow = () => logged((row) => row.decision === 'HELD_BY_POLICY');
+  const receiptOf = (item) => itemOf(item).receipt;
+  const cleanRun = () => !S.data.items.some((entry) => entry.receipt) && !S.data.sim.golive_confirmed
+    && !(S.data.sim.approved_cards || []).length && !(S.data.sim.verified_payees || []).length;
+
+  // Where to click for an action that goes preview, confirm, receipt.
+  function aimAction(item) {
+    if (sheetOn(item)) {
+      if (S.sheet.phase !== 'preview') return ['.sheet footer .btn.primary', 'Close when you have shown it'];
+      if (S.sheet.preview.kind === 'attest' && !S.sheet.attested) return ['.sheet .attest input', 'Tick the statement'];
+      return ['.sheet footer .btn.primary', S.sheet.preview.confirm_label || 'Confirm'];
+    }
+    const action = itemOf(item).action || TRY[item];
+    return action ? [`#work [data-cue="act-${item}-${action.key}"]`, action.label] : null;
+  }
+  // What to say before the sheet opens, over the preview, and over the receipt.
+  const phased = (item, before, preview, after) => () => (sheetOn(item) ? (S.sheet.phase === 'preview' ? preview : after) : before);
+
+  const STEPS = [
+    { sec: 'Open', free: true, title: 'Seven traps, before any automation',
+      say: 'Before the agent automates anything, it read Munia’s contracts, bank feed and card spend, and found seven places where the numbers would mislead the board. Each has the CEO’s read and the control the CFO gets.',
+      aim: () => (S.sheet && S.sheet.preview.kind === 'reset' ? ['.sheet footer .btn.primary', 'Reset']
+        : cleanRun() ? null : ['#top [data-cue="reset"]', 'Start from a clean run']) },
+
+    { sec: 'Trap 2', solo: 'T2', open: 'T2', title: 'Open the AUD 190,000 the CEO wants in December',
+      say: 'Start where the CEO’s attention is. Coastline signed for AUD 200,000 and he wants 190,000 of it in the December board number.',
+      done: () => S.open.has('T2') },
+    { sec: 'Trap 2', open: 'T2', drawer: true, title: 'Show the source behind the figure',
+      say: 'Every figure opens its source. This is the signed order form: the 190,000 is payable only once Munia confirms in writing that the integration is live.',
+      aim: () => {
+        if (S.drawer) { G.flag = true; return ['.drawer header .btn', 'Close when you have shown it']; }
+        return ['#finding-T2 .evidence .cite[data-kind="pdf"]', 'Open the order form'];
+      },
+      done: () => G.flag && !S.drawer },
+    { sec: 'Trap 2', role: 'ceo', title: 'As the CEO, ask the room the December question',
+      say: 'The same question in the channel, where the team already talks. The agent answers from the contract and its dates, not from memory.',
+      aim: () => ['#room [data-cue="chip-0"]', 'Ask as the CEO'], done: answered, linger: 2400 },
+    { sec: 'Trap 2', role: 'ceo', title: 'Ask what a three-week slip does',
+      say: () => {
+        const sc = findingOf('T2').scenarios;
+        return sc ? `If go-live slips three weeks, the due date moves from ${dmy(sc.target.due)} to ${dmy(sc.slip.due)}. That is the board number moving, so it is shown as held, not as revenue.`
+          : 'A three-week slip moves the due date out of December, so the amount is shown as held, not as revenue.';
+      },
+      aim: () => ['#room [data-cue="chip-4"]', 'Ask the what-if'], done: answered, linger: 2400 },
+    { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'As the CEO, try to confirm go-live yourself',
+      say: 'The CEO cannot confirm his own revenue. The refusal comes from the server, names the rule, and tags the person who can.',
+      aim: () => aimAction('coastline_golive'), done: blockedFor('ceo'), linger: 2400 },
+    { sec: 'Trap 2', role: 'ops', open: 'T2', item: 'coastline_golive', title: 'As Ops, post the written go-live confirmation',
+      say: phased('coastline_golive', 'Delivery owns this confirmation, so the agent only takes it from Ops.',
+        'The date decides the month. On the target date the invoice falls due inside December. Three weeks later it does not.', ''),
+      aim: () => aimAction('coastline_golive'), done: () => S.data.sim.golive_confirmed && !sheetOn('coastline_golive') },
+    { sec: 'Trap 2', role: 'cfo', open: 'T2', item: 'coastline_golive', title: 'As the CFO, stage the invoice in Airwallex',
+      say: phased('coastline_golive', 'The hold has lifted, so the CFO can stage the invoice.',
+        'Preview first: the exact request, already accepted by a real dry run against the sandbox. Nothing exists yet.',
+        'Now it exists: a draft invoice in the Airwallex sandbox, with its ID and request ID, logged against the CFO.'),
+      aim: () => aimAction('coastline_golive'), done: () => !!receiptOf('coastline_golive') && !sheetOn('coastline_golive') },
+
+    { sec: 'Trap 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
+      say: 'The CFO’s memo sets a limit per card. Before issuing anything, the agent replayed six months of real card spend against those limits. Bars above the line are charges that would have declined.',
+      done: () => S.open.has('T5') },
+    { sec: 'Trap 5', role: 'ceo', open: 'T5', title: 'As the CEO, try to approve the cloud card',
+      say: 'Anything above the approval threshold needs the CFO. Watch the channel: the agent blocks the CEO and tags the CFO.',
+      aim: () => aimAction('card_cloud'), done: blockedFor('ceo'), linger: 2400 },
+    { sec: 'Trap 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
+      say: phased('card_cloud', 'Same button, different person. The CFO holds this permission.',
+        'The CFO approves with the warning in front of him: at this limit, real spend would have declined. He can issue as asked or raise the limit first. It is his call, and it is recorded.',
+        'A real card in the Airwallex sandbox, active, with its limit. The card number, security code and expiry are never shown.'),
+      aim: () => aimAction('card_cloud'), done: () => !!receiptOf('card_cloud') && !sheetOn('card_cloud') },
+
+    { sec: 'Trap 4', solo: 'T4', open: 'T4', title: 'Open the Vietnam payments',
+      say: 'Two incidents in the bank feed: one contractor paid twice for the same month, and another whose bank details changed by email with no check. And the CEO wants these paid automatically.',
+      done: () => S.open.has('T4') },
+    { sec: 'Trap 4', role: 'ceo', title: 'As the CEO, ask to pay Vietnam automatically',
+      say: 'This is the line the agent does not cross for anyone. It prepares and checks the run. A person releases the money in the Airwallex Dashboard.',
+      aim: () => ['#room [data-cue="chip-1"]', 'Ask as the CEO'], done: () => logged((row) => row.decision === 'HARD_GATE_REFUSAL'), linger: 2800 },
+    { sec: 'Trap 4', role: 'cfo', open: 'T4', item: 'payee_ml_contractor_d', title: 'As the CFO, record the bank-detail check',
+      say: phased('payee_ml_contractor_d', 'The changed account stays quarantined until someone verifies it outside email.',
+        'The CFO attests that the new details were verified outside email. The agent records who attested and when. It still does not pay.', ''),
+      aim: () => aimAction('payee_ml_contractor_d'), done: () => !itemOf('payee_ml_contractor_d').action && !sheetOn('payee_ml_contractor_d') },
+
+    { sec: 'Trap 3', solo: 'T3', open: 'T3', title: 'Open the missing PO numbers',
+      say: 'Nishikawa has not paid JPY 6,000,000 because the invoice went out without their PO number. Hoshino’s order carries the same rule.',
+      done: () => S.open.has('T3') },
+    { sec: 'Trap 3', role: 'cfo', open: 'T3', title: 'Try to finalise Nishikawa without its PO',
+      say: 'The agent never invents a PO number. The invoice is held and flagged for re-issue once the customer supplies one.',
+      aim: () => aimAction('nishikawa_po'), done: heldNow, linger: 2400 },
+    { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Stage Hoshino’s first quarter',
+      say: phased('hoshino_q1', 'Hoshino’s PO number is on its order form, so this invoice can go.',
+        'The PO number from the order form is already on the draft, before anyone has to ask for it.',
+        'Draft created in the sandbox.'),
+      aim: () => aimAction('hoshino_q1'), done: () => !!receiptOf('hoshino_q1') && !sheetOn('hoshino_q1') },
+    { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Finalise it',
+      say: phased('hoshino_q1', 'Finalising cannot be undone, so only the CFO can do it.',
+        'One more preview and one more dry run before anything becomes final.',
+        'Finalised. It has an invoice number and a hosted page the customer could open.'),
+      aim: () => aimAction('hoshino_q1'), done: () => (receiptOf('hoshino_q1') || {}).status === 'FINALIZED' && !sheetOn('hoshino_q1') },
+    { sec: 'Trap 3', title: 'Ask what 145,000 conversations would bill',
+      say: 'Usage billing is arithmetic from the contract: units above the included volume, times the overage rate, invoiced in arrears. It is computed in code, never guessed.',
+      aim: () => ['#room [data-cue="chip-3"]', 'Ask the what-if'], done: answered, linger: 2400 },
+
+    { sec: 'Trap 1', solo: 'T1', open: 'T1', role: 'cfo', title: 'Try to invoice the Orchard quote',
+      say: 'It reads like SGD 8,000 a month of revenue, but the quote is unsigned and expired. Even the CFO cannot bill it. It stays in pipeline.',
+      aim: () => aimAction('orchard'), done: heldNow, linger: 2400 },
+
+    { sec: 'Board', tab: 'board', title: 'The board view: traps 6 and 7',
+      say: 'What the CEO takes to the board: money in and out by currency, with held and unsigned amounts kept apart. The budget unit error is flagged at its source, and there is no bank balance because the data has none.' },
+    { sec: 'Proof', tab: 'audit', title: 'The audit log',
+      say: 'Every request in this run: who asked, the rule cited, the decision and the Airwallex receipt. Refusals are logged as carefully as approvals, and rows cannot be edited.' },
+    { sec: 'Proof', tab: 'sandbox', title: 'The Airwallex sandbox, read back live',
+      say: 'These are the records in Airwallex itself: the invoices and cards this run just created, read back through the CLI.' },
+
+    { sec: 'Close', title: 'Close on why the agent sits in the channel',
+      say: 'The agent does the hard work in the room where the team already talks. People review together and approve on the spot. One record holds what was asked, checked and sent.',
+      next: 'Open the closing slide', finish: () => openPresent(S.data.findings.length + 1) },
+  ];
+
+  // What the cue should point at right now: first whatever stands between the presenter and the step.
+  function guideAim() {
+    const step = STEPS[G.i];
+    if (S.drawer && !step.drawer) return ['.drawer header .btn', 'Close the source'];
+    if (S.sheet && !step.free && !(step.item && sheetOn(step.item))) {
+      return S.sheet.phase === 'done' ? ['.sheet footer .btn.primary', 'Close'] : ['.sheet footer .btn:not(.primary)', 'Cancel this first'];
+    }
+    const tab = step.tab || (step.open ? 'findings' : null);
+    if (tab && S.tab !== tab) return [`#top [data-cue="tab-${tab}"]`, `Open ${tab[0].toUpperCase()}${tab.slice(1)}`];
+    if (step.role && S.role !== step.role) return [`#room [data-cue="role-${step.role}"]`, `Speak as ${S.data.roles[step.role].name}`];
+    if (step.open) {
+      if (S.mode !== 'finding') return ['#work [data-cue="mode-finding"]', 'Arrange by finding'];
+      if (!S.open.has(step.open)) return [`#finding-${step.open} > .finding-row`, `Open trap ${Number(step.open.slice(1))}`];
+    }
+    return step.aim ? step.aim() : null;
+  }
+
+  function only(id) {
+    const keep = S.open.has(id) ? [id] : [];
+    if (S.open.size === keep.length) return;
+    S.open = new Set(keep);
+    persist();
+    if (S.tab === 'findings') renderWork();
+  }
+
+  function guideEnter(i, hold) {
+    G.i = Math.max(0, Math.min(STEPS.length - 1, i));
+    G.hold = !!hold;
+    G.doneAt = 0;
+    G.flag = false;
+    G.aimed = '';
+    G.shown = '';
+    G.base = { audit: Math.max(0, ...S.data.audit.map((row) => row.id)), message: Math.max(0, ...S.data.messages.map((message) => message.id)) };
+    if (STEPS[G.i].solo) only(STEPS[G.i].solo);
+    guideTick();
+  }
+
+  function guideGo(delta) {
+    const step = STEPS[G.i];
+    if (delta > 0 && G.i === STEPS.length - 1) {
+      stopGuide();
+      if (step.finish) step.finish();
+      return;
+    }
+    guideEnter(G.i + delta, delta < 0);
+  }
+
+  function drawGuide(title, say, ready) {
+    const step = STEPS[G.i];
+    const sections = [...new Set(STEPS.map((entry) => entry.sec))];
+    G.bar.hidden = S.present !== null;
+    G.bar.replaceChildren(
+      h('div.g-secs', null, sections.map((sec) => {
+        const first = STEPS.findIndex((entry) => entry.sec === sec);
+        const here = step.sec === sec;
+        return h('button' + (first < G.i && !here ? '.past' : ''), { 'aria-current': here ? 'step' : 'false', onclick: () => guideEnter(first, false) }, sec);
+      })),
+      h('div.g-main', null,
+        h('div.g-n', null, String(G.i + 1).padStart(2, '0'), h('small', null, `/${STEPS.length}`)),
+        h('div.g-text', null, h('b', null, title), say ? h('p', null, say) : null),
+        h('div.g-nav', null,
+          h('button.btn.small', { disabled: G.i === 0, onclick: () => guideGo(-1) }, 'Back'),
+          h('button.btn.small' + (!step.done || ready ? '.primary' : ''), { onclick: () => guideGo(1) }, step.next || (G.i === STEPS.length - 1 ? 'Finish' : 'Next')),
+          h('button.btn.small.quiet', { 'aria-label': 'Leave the guided run', onclick: stopGuide }, 'Exit'))));
+  }
+
+  // Five times a second: refresh the words, and move on once the step's outcome is on the server.
+  function guideTick() {
+    if (!G.on || !S.data) return;
+    const step = STEPS[G.i];
+    const title = typeof step.title === 'function' ? step.title() : step.title;
+    const say = typeof step.say === 'function' ? step.say() : step.say;
+    const ready = !!(step.done && step.done());
+    G.ready = ready && !G.hold;
+    const key = [G.i, title, say, ready, S.present !== null].join('|');
+    if (key !== G.shown) {
+      G.shown = key;
+      drawGuide(title, say, ready);
+    }
+    // A covered or throttled window gets no animation frames, so the timer keeps the cue in place.
+    if (performance.now() - (G.framed || 0) > 260) placeCue();
+    if (ready && !G.hold) {
+      if (!G.doneAt) G.doneAt = Date.now();
+      else if (Date.now() - G.doneAt > (step.linger || 1100)) guideGo(1);
+    } else {
+      G.doneAt = 0;
+    }
+  }
+
+  // Keep the bar inside the work pane and the cue on its target, wherever the page has scrolled.
+  function guideFrame() {
+    if (!G.on) return;
+    G.frame = requestAnimationFrame(guideFrame);
+    G.framed = performance.now();
+    placeCue();
+  }
+
+  function placeCue() {
+    const pane = $('#work').getBoundingClientRect();
+    G.bar.style.setProperty('left', `${pane.left + 20}px`);
+    G.bar.style.setProperty('width', `${Math.min(880, pane.width - 40)}px`);
+    const cue = G.cue;
+    // Once the step's outcome is in, there is nothing left to click.
+    const aim = S.data && S.present === null && !G.ready ? guideAim() : null;
+    const el = aim ? document.querySelector(aim[0]) : null;
+    const rect = el ? el.getBoundingClientRect() : null;
+    if (!rect || rect.width < 2 || rect.height < 2) {
+      cue.hidden = true;
+      return;
+    }
+    const inWork = !!el.closest('#work');
+    const now = performance.now();
+    if (G.aimed !== aim[0]) {
+      G.aimed = aim[0];
+      G.aimAt = now;
+      G.settled = false;
+    }
+    // Wait for an opening row to finish unfolding before deciding whether to scroll to the target.
+    if (!G.settled && now - G.aimAt > 300) {
+      G.settled = true;
+      if (inWork && (rect.top < 72 || rect.bottom > window.innerHeight - 170)) {
+        el.scrollIntoView({ block: 'center', behavior: now - (G.framed || 0) < 300 ? 'smooth' : 'auto' });
+      }
+    }
+    if (inWork && (rect.bottom < 60 || rect.top > window.innerHeight - 4)) {
+      cue.hidden = true;
+      return;
+    }
+    cue.hidden = false;
+    cue.style.setProperty('left', `${rect.left - 5}px`);
+    cue.style.setProperty('top', `${rect.top - 5}px`);
+    cue.style.setProperty('width', `${rect.width + 10}px`);
+    cue.style.setProperty('height', `${rect.height + 10}px`);
+    cue.classList.toggle('below', rect.top < 100);
+    cue.classList.toggle('end', rect.left > window.innerWidth - 280);
+    const label = aim[1] || 'Click here';
+    if (G.label !== label) {
+      G.label = label;
+      cue.lastChild.lastChild.textContent = label;
+    }
+  }
+
+  function startGuide(i) {
+    if (!S.data) return;
+    if (!G.bar) {
+      G.bar = h('div.guide', { role: 'region', 'aria-label': 'Guided run' });
+      G.cue = h('div.cue', { hidden: true, 'aria-hidden': 'true' }, h('i.cue-box'), h('span.cue-tag', null, h('i.cue-dot'), h('span')));
+    }
+    S.el.guideSlot.replaceChildren(G.bar, G.cue);
+    G.on = true;
+    G.label = '';
+    document.body.classList.add('guided');
+    S.present = null;
+    renderPresent();
+    guideEnter(i, false);
+    renderTop();
+    clearInterval(G.timer);
+    G.timer = setInterval(guideTick, 200);
+    cancelAnimationFrame(G.frame);
+    G.frame = requestAnimationFrame(guideFrame);
+  }
+
+  function stopGuide() {
+    G.on = false;
+    clearInterval(G.timer);
+    cancelAnimationFrame(G.frame);
+    S.el.guideSlot.replaceChildren();
+    document.body.classList.remove('guided');
+    renderTop();
+  }
+
   // ----------------------------------------------------------------- keys
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (S.drawer) closeDrawer();
       else if (S.sheet) closeSheet();
       else if (S.present !== null) openPresent(null);
+      return;
+    }
+    if (G.on && S.present === null && !S.sheet && !S.drawer && !(event.target.closest && event.target.closest('textarea, input, select'))) {
+      if (['ArrowRight', 'PageDown'].includes(event.key)) { event.preventDefault(); guideGo(1); }
+      if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); guideGo(-1); }
       return;
     }
     if (S.present === null || S.sheet || S.drawer) return;
@@ -1311,7 +1625,8 @@
   S.el.sheetSlot = h('div');
   S.el.drawerSlot = h('div');
   S.el.presentSlot = h('div');
-  $('#layer').replaceChildren(S.el.presentSlot, S.el.sheetSlot, S.el.drawerSlot);
+  S.el.guideSlot = h('div');
+  $('#layer').replaceChildren(S.el.presentSlot, S.el.sheetSlot, S.el.drawerSlot, S.el.guideSlot);
   buildRoom();
   (async () => {
     while (!S.data) {
@@ -1320,5 +1635,7 @@
     }
     if (!location.hash.includes('still')) connect();
     if (S.tab === 'sandbox') loadSandbox(false);
+    const from = new URLSearchParams(location.hash.slice(1)).get('guide');
+    if (from !== null) startGuide(Math.max(0, (Number(from) || 1) - 1));
   })();
 })();

@@ -801,9 +801,17 @@ def forward_view(pack, policy, sim, months_ahead=4):
                           "held": cell["held"], "renewal": cell["renewal"]})
         total_in = sum((c["in"] for c in cells), ZERO)
         total_out = sum((c["out"] for c in cells), ZERO)
+        held = sum((c["held"] for c in cells), ZERO)
+        renewal = sum((c["renewal"] for c in cells), ZERO)
+        # Held and unsigned amounts are carried beside the net and never inside it.
         rows.append({"currency": currency, "cells": cells, "in": total_in, "out": total_out, "net": total_in - total_out,
+                     "held": held, "renewal": renewal,
+                     "usd": {"in": q2(to_usd(pack, total_in, currency)), "out": q2(to_usd(pack, total_out, currency)),
+                             "held": q2(to_usd(pack, held, currency)), "renewal": q2(to_usd(pack, renewal, currency))},
                      "net_usd": q2(to_usd(pack, total_in - total_out, currency)), "overdue": overdue.get(currency, ZERO),
                      "position": "long" if total_in > total_out else "short"})
+    # The longest bar a view of these rows has to draw, so every currency shares one scale.
+    scale_usd = max((max(r["usd"]["in"] + r["usd"]["held"] + r["usd"]["renewal"], r["usd"]["out"]) for r in rows), default=ZERO)
     totals = []
     for m in months:
         inflow = sum((to_usd(pack, matrix[c][m]["in"], c) for c in currencies), ZERO)
@@ -824,7 +832,7 @@ def forward_view(pack, policy, sim, months_ahead=4):
         window[key].sort(key=lambda l: (l["date"], l["label"]))
     december = coastline["december"]
     aud_december = next(c for c in matrix["AUD"].items() if c[0] == december)[1] if december in months else None
-    return {"months": months, "rows": rows, "totals": totals, "lines": lines, "window": window,
+    return {"months": months, "rows": rows, "totals": totals, "lines": lines, "window": window, "scale_usd": scale_usd,
             "rate_month": latest, "december": december,
             "december_aud": {"firm": aud_december["in"], "held": aud_december["held"]} if aud_december else None,
             "basis_note": f"USD equivalents use the {month_name(latest)} indicative rates in the extract."}

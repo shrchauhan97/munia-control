@@ -1290,6 +1290,30 @@
     }
   }
 
+  // ---------------------------------------------------------------- folds
+  // Rows that open in place on the Board, Sandbox and Audit, one at a time per list. The open row is kept in
+  // S.more, so a live update redraws it open.
+  function foldRow(list, key, kind, head, body) {
+    const id = `${list}:${key}`;
+    const open = S.more.has(id);
+    return h('div.finding', { data: { open: String(open), fold: id } },
+      h('button.finding-row.' + kind, { 'aria-expanded': String(open), onclick: (event) => flipFold(list, id, event.currentTarget.parentElement) }, head, chevron()),
+      h('div.fold', { inert: !open }, h('div', null, h('div.fold-body', null, body()))));
+  }
+
+  function flipFold(list, id, row) {
+    const on = S.more.has(id);
+    [...S.more].filter((key) => key.startsWith(list + ':')).forEach((key) => S.more.delete(key));
+    if (!on) S.more.add(id);
+    document.querySelectorAll(`#work [data-fold^="${list}:"]`).forEach((el) => {
+      const open = S.more.has(el.dataset.fold);
+      el.dataset.open = String(open);
+      $('.fold', el).inert = !open;
+      $('.finding-row', el).setAttribute('aria-expanded', String(open));
+    });
+    if (!on) setTimeout(() => row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 300);
+  }
+
   // ---------------------------------------------------------------- board
   function viewBoard() {
     const d = S.data;
@@ -1297,74 +1321,66 @@
     const flows = board.flows;
     const cost = board.cost;
     const co = board.company;
-    const coastline = board.coastline;
-
-    const head = h('div.flowrow.head', { css: { '--cols': String(flows.months.length) } }, h('div', null, 'Currency'), flows.months.map((m) => h('div', null, monthName(m))));
-    const rows = flows.rows.map((row) => {
-      const peak = Math.max(1, ...row.cells.map((c) => Math.max(c.in + c.held + c.renewal, c.out)));
-      const part = (value) => `${(value / peak) * 100}%`;
-      return h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
-        h('div.cur', null, h('b', null, row.currency), h('span', null, row.position === 'long' ? 'Net in' : 'Net out')),
-        row.cells.map((c) => h('div.flowcell', null,
-          h('div.bars', null,
-            h('div.bar.in', null,
-              h('i', { css: { width: part(c.in) } }),
-              c.held ? h('i.held', { css: { left: part(c.in), width: part(c.held) } }) : null,
-              c.renewal ? h('i.renew', { css: { left: part(c.in + c.held), width: part(c.renewal) } }) : null),
-            h('div.bar.out', null, h('i', { css: { width: part(c.out) } }))),
-          h('div.fig2', null,
-            h('span', null, 'In'), h('b', null, num(c.in, 0)),
-            h('span', null, 'Out'), h('b', null, num(c.out, 0)),
-            c.held ? [h('span.heldv', null, 'Held'), h('b.heldv', null, num(c.held, 0))] : null,
-            c.renewal ? [h('span', null, 'Unsigned'), h('b', null, num(c.renewal, 0))] : null))));
-    });
-    const totals = h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
-      h('div.cur', null, h('b', null, 'All, USD'), h('span', null, 'Extract rates')),
-      flows.totals.map((t) => h('div.flowcell', null, h('div.fig2', null,
-        h('span', null, 'In'), h('b', null, num(t.in_usd, 0)), h('span', null, 'Out'), h('b', null, num(t.out_usd, 0)),
-        h('span', null, 'Net'), h('b', null, signed(t.net_usd, 0)),
-        t.held_usd ? [h('span.heldv', null, 'Held'), h('b.heldv', null, num(t.held_usd, 0))] : null))));
-    const overdue = flows.rows.filter((row) => row.overdue > 0).map((row) => money(row.currency, row.overdue)).join(' and ');
     const w = flows.window;
+    // Every bar is drawn in US dollars at the extract's rates, on the one scale the engine sets.
+    const seg = (tone, usd) => (usd > 0 ? h('i.' + tone, { css: { width: `${(usd / (flows.scale_usd || 1)) * 100}%` } }) : null);
+    const currency = (row) => {
+      // Kept apart: on the bar as stripes and here in words, never inside the net.
+      const apart = [
+        row.held > 0 ? h('span', null, h('i.held'), `${num(row.held, 0)} held`) : null,
+        row.renewal > 0 ? h('span', null, h('i.renew'), `${num(row.renewal, 0)} unsigned`) : null,
+        row.overdue > 0 ? h('span', null, h('i.late'), `${num(row.overdue, 0)} overdue, in no month`) : null,
+      ].filter(Boolean);
+      return foldRow('cur', row.currency, 'cur', [
+        h('span.what', null, row.currency),
+        h('span.flow', null,
+          h('span.bar', null, seg('in', row.usd.in), seg('held', row.usd.held), seg('renew', row.usd.renewal)),
+          h('span.bar', null, seg('out', row.usd.out)),
+          apart.length ? h('span.apart', null, apart) : null),
+        h('span.figure', null, signed(row.net, 0)),
+        stateEl(row.position === 'long' ? 'ready' : 'human', row.position === 'long' ? 'Net in' : 'Net out'),
+      ], () => table(
+        ['Month', { label: 'In', r: true }, { label: 'Out', r: true }, { label: 'Net', r: true }, { label: 'Held', r: true }, { label: 'Unsigned', r: true }],
+        row.cells.map((c) => [monthName(c.month), num(c.in, 0), num(c.out, 0), signed(c.net, 0), c.held > 0 ? num(c.held, 0) : '', c.renewal > 0 ? num(c.renewal, 0) : ''])));
+    };
 
     return h('div.view', null,
-      h('div.view-head', null, h('div', null,
-        h('h1', null, 'Board view'),
-        h('p', null, `Extract of ${dmy(d.meta.as_of)}. The data holds no bank balance, so none is shown.`))),
-      h('div.card.stats', null,
-        h('div.stat', null, h('span.lab', null, 'Contracted a year'), h('span.val', null, figure(money('USD', co.arr_usd, 0))), h('span.note', null, `${co.customers} customers, ${co.arr.length} currencies`)),
-        h('div.stat', null, h('span.lab', null, 'Next 30 days, in less out'), h('span.val', null, figure(`USD ${signed(w.net_usd, 0)}`)), h('span.note', null, `${dm(w.from)} to ${dmy(w.to)}`)),
-        h('div.stat', null, h('span.lab', null, 'Coastline'), h('span.val', null, figure(money('AUD', coastline.milestone))),
-          stateEl(!coastline.confirmed ? 'held' : coastline.confirmed.month === coastline.december ? 'ready' : 'held',
-            !coastline.confirmed ? 'Held for go-live proof' : `Due ${dmy(coastline.confirmed.due)}`)),
-        h('div.stat', null, h('span.lab', null, 'Cost of the DBS and Wise route'), h('span.val', null, figure(money('USD', cost.total_usd, 0))), h('span.note', null, `${cost.months} months, about ${money('USD', cost.annualised_usd, 0)} a year`))),
-
-      h('section.section', null, h('h2', null, 'Money in and out, by currency'),
-        h('div.card.flowgrid', null, head, rows, totals),
-        h('div.legend', null,
-          h('span', null, h('i.in'), 'In'), h('span', null, h('i.held'), 'Held until its condition is met'),
-          h('span', null, h('i.renew'), 'Unsigned renewal'), h('span', null, h('i.out'), 'Out')),
-        h('p.small', null, flows.basis_note, overdue ? ` ${overdue} is overdue and sits in no month.` : '')),
-
-      h('section.section', null, h('h2', null, 'What the bank route cost, April to September'),
-        h('p.take', null, 'Receipts convert to Singapore dollars on arrival, then convert back to pay suppliers.'),
-        h('div.panel.pad0', null, table(
-          ['Where it goes', { label: 'Amount', r: true }, { label: 'USD', r: true }, 'Source'],
-          cost.lines.map((line) => [[line.label, h('span.sub', null, line.detail)], line.native, num(line.usd, 2), citeEl(line.cite)]),
-          [`${cost.months} months`, '', num(cost.total_usd, 2), ''])),
-        cost.anomalies.length ? h('p.small', null, `Separate from the spread: ${cost.anomalies.map((a) => `${a.invoice} to ${a.customer} was billed in ${a.currency} and arrived ${money('SGD', a.short_sgd, 2)} short`).join('; ')}. `,
-          citeEl(cost.anomalies[0].cite)) : null),
-
-      h('section.section', null, h('div.pair', null,
-        h('div', null, h('h2.h2', null, 'Contracts ending within 90 days'),
-          h('div.panel.pad0', null, table(['Customer', 'Ends', { label: 'Annual value', r: true }, 'Source'],
-            board.renewals.map((r) => [[r.customer, h('span.sub', null, r.status)], dmy(r.renewal), money(r.currency, r.acv), citeEl(r.cite)])))),
-        h('div', null, h('h2.h2', null, 'Company'),
-          h('div.panel', null, h('dl.kv.wide', null,
-            co.arr.map((a) => kv(`${a.currency} contracts`, `${money(a.currency, a.acv)} a year, ${a.count} customers`)),
-            kv('People', `${co.headcount}: ${co.payroll_headcount} on payroll, ${co.studio_headcount} in the Vietnam studio, ${co.contractor_headcount} contractors`),
-            kv('Company spend on personal cards', `${money('USD', board.personal_cards.total_usd, 0)} across ${board.personal_cards.transactions} charges in six months`),
-            kv('Largest personal card', `${board.personal_cards.largest.cardholder}, ${money('USD', board.personal_cards.largest.usd, 0)}`)))))));
+      h('header.hero.sum', null,
+        h('h1', null, h('span.hero-n', null, signed(w.net_usd, 0)), h('span', null, 'US dollars net in the next 30 days')),
+        h('div.hero-side', null, h('h3', null, `${dm(w.from)} to ${dmy(w.to)}`), compare([
+          { label: 'Contracted in', value: w.in_usd, text: money('USD', w.in_usd, 0), tone: 'pos' },
+          { label: 'Scheduled out', value: w.out_usd, text: money('USD', w.out_usd, 0) },
+        ]))),
+      h('p.caveat', null, 'The data holds no bank balance, so none is shown.'),
+      h('div.card.traps', null,
+        h('div.traps-head', null,
+          h('span', null, `${monthName(flows.months[0])} to ${monthName(flows.months[flows.months.length - 1])}, by currency. Bars are sized in US dollars.`),
+          h('span.legend', null, h('span', null, h('i.in'), 'In'), h('span', null, h('i.out'), 'Out'),
+            h('span', null, h('i.held'), 'Held'), h('span', null, h('i.renew'), 'Unsigned'))),
+        flows.rows.map(currency)),
+      h('div.card.traps', null,
+        foldRow('board', 'route', 'plain', [
+          h('span.what', null, 'What the bank route cost'), h('span.figure', null, figure(money('USD', cost.total_usd, 0))), h('span.state', null, `${cost.months} months`),
+        ], () => [
+          h('p.take', null, 'Receipts convert to Singapore dollars on arrival, then convert back to pay suppliers.'),
+          table(['Where it goes', { label: 'Amount', r: true }, { label: 'USD', r: true }, 'Source'],
+            cost.lines.map((line) => [[line.label, h('span.sub', null, line.detail)], line.native, num(line.usd, 2), citeEl(line.cite)]),
+            [`${cost.months} months`, '', num(cost.total_usd, 2), '']),
+          cost.anomalies.length ? h('p.small', null, `Separate from the spread: ${cost.anomalies.map((a) => `${a.invoice} to ${a.customer} was billed in ${a.currency} and arrived ${money('SGD', a.short_sgd, 2)} short`).join('; ')}. `,
+            citeEl(cost.anomalies[0].cite)) : null,
+        ]),
+        foldRow('board', 'renewals', 'plain', [
+          h('span.what', null, 'Contracts ending within 90 days'), h('span.figure', null, board.renewals.length), h('span.state'),
+        ], () => table(['Customer', 'Ends', { label: 'Annual value', r: true }, 'Source'],
+          board.renewals.map((r) => [[r.customer, h('span.sub', null, r.status)], dmy(r.renewal), money(r.currency, r.acv), citeEl(r.cite)]))),
+        foldRow('board', 'company', 'plain', [
+          h('span.what', null, 'Company'), h('span.figure', null, figure(money('USD', co.arr_usd, 0))), h('span.state', null, 'contracted a year'),
+        ], () => h('dl.kv.wide', null,
+          co.arr.map((a) => kv(`${a.currency} contracts`, `${money(a.currency, a.acv)} a year, ${a.count} customers`)),
+          kv('People', `${co.headcount}: ${co.payroll_headcount} on payroll, ${co.studio_headcount} in the Vietnam studio, ${co.contractor_headcount} contractors`),
+          kv('Company spend on personal cards', `${money('USD', board.personal_cards.total_usd, 0)} across ${board.personal_cards.transactions} charges in six months`),
+          kv('Largest personal card', `${board.personal_cards.largest.cardholder}, ${money('USD', board.personal_cards.largest.usd, 0)}`)))),
+      h('p.asof', null, `Extract of ${dmy(d.meta.as_of)}. ${flows.basis_note}`));
   }
 
   // -------------------------------------------------------------- sandbox
@@ -1717,7 +1733,7 @@
       aim: () => ['#finding-T6 .tool', 'As typed, then corrected'] },
 
     { sec: 'Board', tab: 'board', title: 'The board view: trap 7',
-      say: 'Money in and out by currency, with held and unsigned amounts kept apart. No bank balance, because the data has no opening one.' },
+      say: 'In less out for 30 days, then each currency, with held and unsigned amounts kept out of the net. No bank balance, because the data has none.' },
     { sec: 'Proof', tab: 'audit', title: 'The audit log',
       say: 'Every request in this run: who asked, the rule, the decision and the receipt. Refusals are logged like approvals.' },
     { sec: 'Proof', tab: 'sandbox', title: () => (S.data.meta.awx.mode === 'live' ? 'The Airwallex sandbox, read back live' : 'The Airwallex sandbox, as last read'),

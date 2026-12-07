@@ -541,6 +541,7 @@ ul.checks li.warn::before { background: var(--amber); }
 /* ------------------------------------------------------- sandbox, audit */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
 .traps > .none { padding: 6px 24px 20px; color: var(--ink-soft); font-size: 14.5px; }
+.traps > .none:first-child { padding-top: 20px; }
 .made { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 16px; align-items: baseline; padding: 12px 24px; border-top: 1px solid var(--line-soft); font-size: 14.5px; }
 .traps-head + .made { border-top: 0; }
 .made b { font-weight: 600; }

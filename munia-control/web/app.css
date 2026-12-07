@@ -676,7 +676,11 @@ body.focus-work:not(.room-live) .room > .msgs, body.focus-work:not(.room-live) .
   .hero h1 { font-size: clamp(26px, 2.5vw, 36px); }
   .traps { margin-top: 18px; }
   .finding-row { min-height: 56px; }
+  /* A browser window that is not full screen is shorter than the slides were sized for, so they shrink as a whole. */
+  .slide { zoom: 0.9; }
 }
+@media (max-height: 680px) { .slide { zoom: 0.8; } }
+@media (max-height: 620px) { .slide { zoom: 0.72; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }

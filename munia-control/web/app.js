@@ -1577,7 +1577,7 @@
         h('i'),
         h('div', null, h('b', null, 'Airwallex'), h('span', null, 'Reached through the CLI and MCP. A person moves the money.'))),
       h('div.under', null, h('span.state', null, h('span.mk.ready'), 'The role checks, the audit log and the Airwallex calls are real.'),
-        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What is real')));
+        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What this run did')));
     const close = () => {
       const made = (d.objects || []).filter((o) => o.kind === 'invoice' || o.kind === 'card').length;
       const run = thisRun();

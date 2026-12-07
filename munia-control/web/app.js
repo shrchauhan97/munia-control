@@ -832,7 +832,7 @@
   }
   function askReset() {
     S.sheet = { itemId: null, action: { key: 'reset' }, phase: 'preview', receipt: null, problem: '', preview: {
-      kind: 'reset', title: 'Reset the demo run', confirm_label: 'Reset',
+      kind: 'reset', title: 'Reset this run', confirm_label: 'Reset',
       steps: ['Clear this run’s messages, staged inputs, limit changes and receipts',
         'Close the cards this run issued in the sandbox, delete its draft invoices and void the finalised ones',
         'Keep every row of the audit log'] } };
@@ -991,7 +991,7 @@
       title = drawer.cite.label;
       sub = drawer.cite.file;
       const src = `/source/${encodeURIComponent(drawer.cite.key)}.pdf`;
-      body = [h('p.small', null, 'The original document from the case pack. ', h('a', { href: src, target: '_blank', rel: 'noopener' }, 'Open it in a new tab')),
+      body = [h('p.small', null, 'The original document. ', h('a', { href: src, target: '_blank', rel: 'noopener' }, 'Open it in a new tab')),
         h('iframe', { src: `${src}#page=${drawer.cite.page || 1}&view=FitH`, title: drawer.cite.label })];
     } else {
       title = drawer.cite.label;
@@ -1514,7 +1514,7 @@
     const every = S.auditFilter === 'all';
     const rows = every ? d.audit : S.auditFilter === 'refused' ? refused : run;
     const refusedEver = d.audit.filter((row) => REFUSALS.includes(row.decision)).length;
-    const label = (action) => d.permission_labels[action] || ({ reset_demo_state: 'Reset the demo run', decision_brief: 'Get a second opinion' }[action]) || String(action).replace(/_/g, ' ');
+    const label = (action) => d.permission_labels[action] || ({ reset_demo_state: 'Reset this run', decision_brief: 'Get a second opinion' }[action]) || String(action).replace(/_/g, ' ');
     const entry = (row) => {
       const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
       const no = REFUSALS.includes(row.decision);

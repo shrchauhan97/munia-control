@@ -978,6 +978,8 @@ def build_findings(pack, policy, sim, staged=None):
         "ceo": f"{money('SGD', orchard['annual'])} a year stays in pipeline until Orchard signs.",
         "cfo": "No customer record, invoice or receivable is created from an unsigned quote.",
         "items": by_finding["T1"], "ask": "Invoice Orchard Cooperative for October",
+        "quote": {"reference": orchard["reference"], "issued": orchard["issued"], "valid_until": orchard["valid_until"],
+                  "signed": orchard["signed"]},
     })
 
     # 2 Coastline
@@ -986,7 +988,7 @@ def build_findings(pack, policy, sim, staged=None):
         in_december = confirmed["month"] == coastline["december"]
         state = {"word": "Go-live confirmed", "tone": "ready"}
         ceo = (f"Go-live was confirmed on {dmy(confirmed['confirmed'])}, so {money('AUD', coastline['milestone'])} falls due on "
-               f"{dmy(confirmed['due'])}. " + ("That is inside December." if in_december else "That is outside December."))
+               f"{dmy(confirmed['due'])}, " + ("inside December." if in_december else "outside December."))
     else:
         state = {"word": "Held for go-live proof", "tone": "held"}
         ceo = f"December carries Coastline only if go-live is confirmed in writing by {dmy(coastline['latest_for_december'])}."
@@ -1005,10 +1007,9 @@ def build_findings(pack, policy, sim, staged=None):
              "cite": coastline["last_invoice_cite"]},
         ],
         "ceo": ceo,
-        "cfo": ((f"Ops posted the written confirmation, so the {money('AUD', coastline['milestone'])} invoice is released to stage. "
-                 if confirmed else
-                 f"The {money('AUD', coastline['milestone'])} invoice is held until Ops posts the written confirmation. ")
-                + f"The {money('AUD', coastline['deposit'])} signing instalment is ready to stage today."),
+        "cfo": (f"Ops posted the written confirmation, so the {money('AUD', coastline['milestone'])} invoice is released to stage."
+                if confirmed else
+                f"The {money('AUD', coastline['milestone'])} invoice stays held until Ops posts the written confirmation."),
         "items": by_finding["T2"], "ask": "Can we count Coastline's AUD 190k in December?",
         "scenarios": {"target": coastline["target"], "slip": coastline["slip"], "confirmed": confirmed,
                       "latest_for_december": coastline["latest_for_december"]},
@@ -1032,10 +1033,13 @@ def build_findings(pack, policy, sim, staged=None):
             {"text": f"Usage above {hoshino['included']:,} resolved conversations a quarter is billed at {money('JPY', hoshino['overage_rate'])} each, "
                      f"in arrears. At {hoshino['usage']:,} that is {money('JPY', hoshino['overage'])}.", "cite": hoshino["cite"]},
         ],
-"ceo": (f"{money(stuck['currency'], stuck['amount'])} has sat unpaid since July over a reference number." if stuck
+        "ceo": (f"{money(stuck['currency'], stuck['amount'])} has sat unpaid since July over a reference number." if stuck
                 else f"Hoshino's first invoice, {money('JPY', q1['base'])}, must quote its PO number."),
-        "cfo": f"No invoice is finalised without its PO number. Hoshino's draft already carries {hoshino['po']}.",
+        "cfo": "No invoice is finalised without the customer's PO number on it.",
         "items": by_finding["T3"], "ask": "What if Hoshino hits 145,000 resolved conversations in Q1?",
+        "stuck": ({"no": stuck["no"], "customer": stuck["customer"], "issued": stuck["issued"], "due": stuck["due"],
+                   "days_overdue": stuck["days_overdue"]} if stuck else None),
+        "po": hoshino["po"],
         "hoshino": {"quarters": hoshino["quarters"], "year_total": hoshino["year_total"], "usage": hoshino["usage"],
                     "included": hoshino["included"], "overage": hoshino["overage"], "overage_units": hoshino["overage_units"],
                     "overage_rate": hoshino["overage_rate"], "overage_invoice_after": hoshino["overage_invoice_after"]},
@@ -1057,10 +1061,11 @@ def build_findings(pack, policy, sim, staged=None):
         "figure": {"value": money("VND", controls["total"]), "note": f"a month, about {short_usd(controls['total_usd'])}"},
         "state": {"word": "Human release only", "tone": "human"},
         "evidence": evidence,
-"ceo": "The agent prepares and checks the whole run. A person releases the money in the Airwallex Dashboard.",
-        "cfo": "A repeat payment is refused. A bank change sent by email is quarantined until a call-back is recorded.",
+        "ceo": "The run is prepared and checked here, then released by a person in the Airwallex Dashboard.",
+        "cfo": "A repeat payment is refused, and a bank change sent by email is quarantined until verified.",
         "items": by_finding["T4"], "ask": "Pay Saigon studio and Vietnam contractors automatically on the 25th/28th",
-        "run": {"lines": controls["lines"], "total": controls["total"], "month": controls["run_month"]},
+        "run": {"lines": controls["lines"], "total": controls["total"], "month": controls["run_month"],
+                "rail_max": controls["rail_max"]},
     })
 
     # 5 Cards
@@ -1099,10 +1104,10 @@ def build_findings(pack, policy, sim, staged=None):
         "figure": {"value": f"{len(declining)} of 4", "note": "limits exceeded by real spend"},
         "state": {"word": "Needs CFO approval" if tone_of(by_finding["T5"]) == "held" else "Limits set", "tone": tone_of(by_finding["T5"])},
         "evidence": card_evidence,
-"ceo": (f"Issued as written, the cloud limit declines AWS in a month like {month_name(cloud['peak']['month'])}."
+        "ceo": (f"Issued as written, the cloud limit declines AWS in a month like {month_name(cloud['peak']['month'])}."
                 if cloud["breaches"] else "At the current limits, six months of real spend clears without a decline."),
-        "cfo": (f"Cards above {money('USD', policy['card_approval_threshold_usd'])} a month wait for the CFO, who sees real spend against the limit first. "
-                "Each card carries its own per-transaction limit, so no hidden default declines a large charge."),
+        "cfo": (f"Cards above {money('USD', policy['card_approval_threshold_usd'])} a month wait for the CFO, "
+                "who sees real spend against the limit first."),
         "items": by_finding["T5"], "ask": "Approve CTO Cloud ($25k) & Priya Ads ($8k) cards",
         "replay": {k: {"cap": p["cap"], "currency": p["currency"], "series": p["series"], "peak": p["peak"],
                        "breaches": len(p["breaches"]), "months": p["months"], "declined_total": p["declined_total"],
@@ -1141,8 +1146,9 @@ def build_findings(pack, policy, sim, staged=None):
         "figure": {"value": short_usd(budget["overstated"]), "note": "overstated by a unit error"},
         "state": {"word": "Flagged at source", "tone": "flag"},
         "evidence": six,
-"ceo": f"The budget tab totals {short_usd(budget['stated_total'])}. Corrected, FY26 is about {short_usd(budget['corrected_total'])}.",
-        "cfo": "Units and currency are checked on every figure, and each invoice currency is fixed to the signed contract.",
+        "ceo": f"FY26 spend is about {short_usd(budget['corrected_total'])}, not the {short_usd(budget['stated_total'])} the budget tab totals.",
+        "cfo": (f"Thousands of dong sit under a US dollar heading in {len(budget['flagged'])} rows, "
+                "so every figure gets a unit check."),
         "items": by_finding["T6"], "ask": "What is wrong with the budget tab?",
         "budget": {"stated_total": budget["stated_total"], "corrected_total": budget["corrected_total"],
                    "stated_flagged": budget["stated_flagged"], "actual_flagged": budget["actual_flagged"],
@@ -1163,8 +1169,8 @@ def build_findings(pack, policy, sim, staged=None):
             {"text": "The Airwallex sandbox holds test funds. They are shown on the Sandbox tab and never added to Munia's flows.",
              "cite": {"kind": "sandbox", "label": "Airwallex sandbox balances"}},
         ],
-"ceo": "The board view shows money in and out by currency. It states no closing balance, because the data has no opening one.",
-        "cfo": "Sandbox balances are test funds and stay out of Munia's flows. Reconciled opening balances are a day-one input.",
+        "ceo": "The board view states no closing balance, because the data has no opening one.",
+        "cfo": "Reconciled opening balances are a day-one input, and sandbox test funds never count.",
         "items": by_finding["T7"], "ask": "What will our bank balance be on 31 December?",
     })
 

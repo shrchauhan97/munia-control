@@ -100,9 +100,10 @@
     open: new Set(saved.open || []), strips: {}, draft: {}, dragging: false, renderedTab: null,
     seen: new Set(), queue: [], draining: false, serverTyping: false, lastRole: null, epoch: null, first: true,
     sheet: null, drawer: null, present: null, auditFilter: 'all', el: {},
+    room: false, roomAt: 0, unread: false, more: new Set(),
   };
 
-  // A link can open a given view: #tab=board, #role=cfo, #open=T2,T5, #mode=lane, #present=3
+  // A link can open a given view: #tab=board, #role=cfo, #open=T2, #mode=lane, #present=3, #room=open
   const linked = new URLSearchParams(location.hash.slice(1));
   linked.forEach((value, key) => {
     if (key === 'tab' && ['findings', 'board', 'sandbox', 'audit'].includes(value)) S.tab = value;
@@ -110,6 +111,8 @@
     if (key === 'role' && ['ceo', 'cfo', 'cto', 'priya', 'ops'].includes(value)) S.role = value;
     if (key === 'open') S.open = new Set(value.split(',').filter(Boolean));
     if (key === 'present' && /^\d+$/.test(value)) S.present = Number(value);
+    if (key === 'room') S.room = value === 'open';
+    if (key === 'more') S.more = new Set(value.split(',').filter(Boolean));
   });
   // A link to a finding always lands on it, whatever view was open last.
   if (linked.has('open') && !linked.has('mode')) S.mode = 'finding';
@@ -213,15 +216,15 @@
   function renderTop() {
     const d = S.data;
     const awx = d.meta.awx;
-    const tabs = [['findings', 'Findings', d.summary.count], ['board', 'Board', null], ['sandbox', 'Sandbox', null], ['audit', 'Audit', d.audit.length || null]];
+    const tabs = [['findings', 'Findings'], ['board', 'Board'], ['sandbox', 'Sandbox'], ['audit', 'Audit']];
     const status = awx.mode === 'live' ? ['live', 'Sandbox live']
       : awx.mode === 'cached' ? ['cached', `Sandbox snapshot, ${stamp(awx.snapshot_at)}`]
         : ['offline', 'Offline rehearsal'];
     $('#top').replaceChildren(
-      h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia'), h('span', null, 'Finance control')),
-      h('nav.tabs', { role: 'tablist', 'aria-label': 'Views' }, tabs.map(([key, label, count]) => h('button.tab', {
+      h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia')),
+      h('nav.tabs', { role: 'tablist', 'aria-label': 'Views' }, tabs.map(([key, label]) => h('button.tab', {
         role: 'tab', 'aria-selected': String(S.tab === key), data: { cue: 'tab-' + key }, onclick: () => setTab(key),
-      }, label, count ? h('span.count', null, count) : null))),
+      }, label))),
       h('div.top-right', null,
         h('button.status', { title: awx.error || `Account ${awx.account}`, onclick: () => setTab('sandbox') }, h('span.mk.' + status[0]), status[1]),
         h('button.btn.small.quiet', { data: { cue: 'reset' }, onclick: askReset }, 'Reset'),
@@ -241,6 +244,7 @@
     const entering = S.renderedTab !== S.tab;
     if (entering) view.classList.add('enter');
     work.replaceChildren(view);
+    if (entering) work.style.removeProperty('--tail');
     work.scrollTop = entering ? 0 : top;
     S.renderedTab = S.tab;
     if (focusKey) {
@@ -275,16 +279,60 @@
   function viewFindings() {
     const d = S.data;
     const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), data: { cue: 'mode-' + key }, onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
-    const lanes = d.summary.lanes;
     return h('div.view', null,
       h('header.hero', null,
         h('h1', null, h('span.hero-n', null, d.summary.count), h('span', null, 'traps in Munia’s finance data')),
         h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By trap'), seg('lane', 'By lane'))),
-      h('div.tally', null,
-        [['ready', 'ready'], ['held', 'held'], ['human', 'for a person'], ['done', 'done']].map(([key, word]) =>
-          h('span.state', null, h('span.mk.' + key), h('b', null, lanes[key]), word)),
-        h('span.asof', null, `Extract of ${dmy(d.meta.as_of)}`)),
-      S.mode === 'finding' ? h('div.card.traps', null, d.findings.map(findingRow)) : lanesView(d));
+      S.mode === 'finding' ? h('div.card.traps', null, d.findings.map(findingRow)) : lanesView(d),
+      h('p.asof', null, `Extract of ${dmy(d.meta.as_of)}`));
+  }
+
+  // One trap is open at a time. Opening one closes the rest in place, so the fold can animate.
+  function showOpen() {
+    document.querySelectorAll('#work .finding').forEach((el) => {
+      const on = S.open.has(el.id.slice(8));
+      el.dataset.open = String(on);
+      $('.fold', el).inert = !on;
+      $('.finding-row', el).setAttribute('aria-expanded', String(on));
+    });
+  }
+
+  function toggleFinding(id) {
+    const now = !S.open.has(id);
+    S.open = new Set(now ? [id] : []);
+    persist();
+    showOpen();
+    S.openedAt = performance.now();
+    setTimeout(() => (now ? settle(id) : rest(true)), 300);
+  }
+
+  // An opened trap always lands the same way, with the headline whole or gone and never half cut:
+  // the page as it was if the trap fits there, else the list from its top, else the trap's own row on top.
+  function settle(id, smooth = true) {
+    const el = document.getElementById('finding-' + id);
+    const work = $('#work');
+    if (!el || !S.open.has(id)) return;
+    const pane = work.getBoundingClientRect();
+    const room = pane.height - (G.on ? 170 : 16);
+    const offset = (node) => node.getBoundingClientRect().top - pane.top + work.scrollTop;
+    // Measured as they will be once every fold has finished moving.
+    let top = offset(el);
+    for (let prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) top -= $('.fold', prev).offsetHeight;
+    const height = $('.finding-row', el).offsetHeight + $('.fold > div', el).scrollHeight;
+    const fits = (scroll) => top >= scroll && top + height - scroll <= room;
+    const to = [0, offset(el.parentElement) - 8].find(fits) ?? top - 8;
+    // Room to scroll that far, even for the last trap in the list.
+    const tail = parseFloat(work.style.getPropertyValue('--tail')) || 0;
+    work.style.setProperty('--tail', `${Math.max(0, Math.ceil(to + pane.height - (work.scrollHeight - tail)))}px`);
+    work.scrollTo({ top: to, behavior: smooth ? 'smooth' : 'instant' });
+  }
+
+  // Nothing open: back to the top of the list.
+  function rest(smooth) {
+    const work = $('#work');
+    if (S.open.size) return;
+    work.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'instant' });
+    setTimeout(() => { if (!S.open.size) work.style.removeProperty('--tail'); }, smooth ? 400 : 0);
   }
 
   function openFinding(id) {
@@ -292,57 +340,61 @@
     renderPresent();
     S.tab = 'findings';
     S.mode = 'finding';
-    S.open.add(id);
+    S.open = new Set([id]);
     persist();
     renderTop();
     renderWork();
-    const row = document.getElementById('finding-' + id);
-    if (row) row.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    S.openedAt = performance.now();
+    settle(id);
   }
+
+  const chevron = () => s('svg', { class: 'chev', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+    s('path', { d: 'M6 3.5 10.5 8 6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 
   function findingRow(f) {
     const open = S.open.has(f.id);
-    const fold = h('div.fold', { inert: !open }, h('div', null, findingBody(f)));
-    const row = h('div.finding', { id: 'finding-' + f.id, data: { open: String(open) } },
-      h('button.finding-row', {
-        'aria-expanded': String(open),
-        onclick: (event) => {
-          const now = !S.open.has(f.id);
-          if (now) S.open.add(f.id); else S.open.delete(f.id);
-          persist();
-          row.dataset.open = String(now);
-          fold.inert = !now;
-          event.currentTarget.setAttribute('aria-expanded', String(now));
-        },
-      },
-      h('span.n', null, String(f.n).padStart(2, '0')),
-      h('span.what', null, f.title),
-      h('span.figure', { title: f.figure.note }, figure(f.figure.value)),
-      stateEl(f.state.tone, f.state.word),
-      s('svg', { class: 'chev', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        s('path', { d: 'M6 3.5 10.5 8 6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))),
-      fold);
-    return row;
+    return h('div.finding', { id: 'finding-' + f.id, data: { open: String(open) } },
+      h('button.finding-row', { 'aria-expanded': String(open), onclick: () => toggleFinding(f.id) },
+        h('span.n', null, String(f.n).padStart(2, '0')),
+        h('span.what', null, f.title),
+        h('span.figure', { title: f.figure.note }, figure(f.figure.value)),
+        stateEl(f.state.tone, f.state.word),
+        chevron()),
+      h('div.fold', { inert: !open }, h('div', null, findingBody(f))));
   }
 
+  // The line each seat needs, led by the same disc that speaks in the channel.
+  const seat = (role, text) => h('p.seat', null, h('i.av', { title: `For the ${SHORT[role]}` }, SHORT[role]), h('span', null, text));
+
+  // An opened trap reads top to bottom: the picture, one line per seat, what can be done, then the sources.
+  // Anything longer sits behind a control in the last row, one panel open at a time.
   function findingBody(f) {
     const d = S.data;
     const items = f.items.map((id) => d.items.find((entry) => entry.id === id)).filter(Boolean);
-    const tool = TOOLS[f.id] ? TOOLS[f.id](f, d) : null;
+    const tool = TOOLS[f.id](f, d);
     const seen = new Set();
     const sources = [...f.evidence, ...items].map((e) => e.cite).filter((cite) => cite && !seen.has(cite.label) && seen.add(cite.label));
+    const panels = [['data', 'What the data shows', () => [
+      h('ul.shown', null, f.evidence.map((e) => h('li', null, h('span', null, e.text), citeEl(e.cite)))), tool.data ? tool.data() : null,
+    ]], ...(tool.panels || [])];
+    const openKey = panels.map(([key]) => `${f.id}:${key}`).find((key) => S.more.has(key));
+    const flip = (key) => {
+      const on = S.more.has(key);
+      panels.forEach(([other]) => S.more.delete(`${f.id}:${other}`));
+      if (!on) S.more.add(key);
+      renderWork();
+    };
     return h('div.finding-body', null,
-      h('p.subject', null, `${f.subject}. ${f.figure.value} ${f.figure.note}.`),
-      tool,
-      h('div.reads', null,
-        h('div.read', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
-        h('div.read.cfo', null, h('h3', null, 'For the CFO'), h('p', null, f.cfo))),
+      h('div.tool', null, tool.picture),
+      h('div.seats', null, seat('ceo', f.ceo), seat('cfo', f.cfo)),
+      items.length ? h('div.queue', null, items.map((item) => itemRow(item, true))) : null,
       h('div.proof', null,
-        h('ul.evidence', { 'aria-label': 'Sources' }, sources.map((cite) => h('li', null, citeEl(cite)))),
+        h('ul.evidence', { 'aria-label': 'Sources' }, sources.slice(0, 2).map((cite) => h('li', null, citeEl(cite)))),
+        panels.map(([key, label]) => h('button.more-btn', { 'aria-expanded': String(openKey === `${f.id}:${key}`), onclick: () => flip(`${f.id}:${key}`) }, label)),
+        h('span.push'),
+        tool.buttons || null,
         h('button.btn.small.quiet', { title: `“${f.ask}” as ${handle(S.role)}`, onclick: () => send(f.ask) }, 'Ask the channel')),
-      h('details.more', null, h('summary', null, 'What the data shows'),
-        h('ul', null, f.evidence.map((e) => h('li', null, e.text)))),
-      items.length ? h('div.queue', null, items.map((item) => itemRow(item, true))) : null);
+      openKey ? h('div.panel-in', null, panels.find(([key]) => `${f.id}:${key}` === openKey)[2]()) : null);
   }
 
   // Held items with no button of their own still get one, so the refusal can be shown live.
@@ -364,8 +416,9 @@
     if (!item.action && TRY[item.id]) actions.push(actionButton(item, TRY[item.id], false));
     const receipt = item.receipt;
     return h('div.item', { id: 'item-' + item.id },
-      h('div.main', { title: item.sub || null }, h('b', null, item.title),
-        h('span', null, item.reason, sourced === true || !item.cite ? null : [' ', citeEl(item.cite)])),
+      h('div.main', { title: [item.reason, item.sub].filter(Boolean).join(' ') || null }, h('b', null, item.title),
+        sourced === true && ['ready', 'done'].includes(item.lane) ? null
+          : h('span', null, item.reason, sourced === true || !item.cite ? null : [' ', citeEl(item.cite)])),
       h('div.amt', null, item.amount ? [figure(money(item.amount.currency, item.amount.value)), item.amount.per ? h('small', null, 'a ' + item.amount.per) : null] : null),
       stateEl(item.lane, item.state),
       h('div.acts', null, actions),
@@ -432,14 +485,20 @@
       if (m > 12) { m = 1; y += 1; }
     }
     const next = (key) => { const [ky, km] = key.split('-').map(Number); return Date.UTC(ky, km, 1) / 864e5; };
-    const from = dayOf(months[0]);
-    const span = next(months[months.length - 1]) - from;
+    // The track runs from ten days before the first date to ten days after the last, so the bars fill it.
+    const from = Math.max(dayOf(months[0]), dayOf(dates[0]) - 10);
+    const to = Math.min(next(months[months.length - 1]), dayOf(dates[dates.length - 1]) + 10);
+    const span = to - from;
     const at = (days) => `${((days - from) / span) * 100}%`;
     const wide = (days) => `${(days / span) * 100}%`;
-    const band = (key) => ({ '--l': at(dayOf(key)), '--w': wide(next(key) - dayOf(key)) });
+    const band = (key) => {
+      const left = Math.max(from, dayOf(key));
+      return { '--l': at(left), '--w': wide(Math.min(to, next(key)) - left) };
+    };
     return h('div.tl', { role: 'img', 'aria-label': rows.map(([name, when]) => `${name}: confirmed ${dmy(when.confirmed)}, due ${dmy(when.due)}`).join('. ') },
       h('div.tl-row.tl-head', null, h('span'),
-        h('div.tl-track', null, months.map((key) => h('span.tl-month' + (key === co.december ? '.on' : ''), { css: band(key) }, monthName(key)))), h('span')),
+        h('div.tl-track', null, months.map((key) => h('span.tl-month' + (key === co.december ? '.on' : ''), { css: band(key) }, monthName(key))),
+          h('span.tl-cut', { title: 'The last day a written confirmation still falls due in December', css: { '--l': at(dayOf(sc.latest_for_december)) } }, dm(sc.latest_for_december))), h('span')),
       rows.map(([name, when, real]) => {
         const lands = when.month === co.december;
         return h('div.tl-row', null,
@@ -449,64 +508,121 @@
             h('i.tl-mark', { css: { '--l': at(dayOf(sc.latest_for_december)) } }),
             h('i.tl-bar' + (lands ? '.in' : '.out') + (real ? '' : '.striped'), { css: { '--l': at(dayOf(when.confirmed)), '--w': wide(dayOf(when.due) - dayOf(when.confirmed)) } })),
           h('span.tl-when', null, h('span.mono', null, `${dm(when.confirmed)} → ${dm(when.due)}`), stateEl(lands ? 'ready' : 'held', monthName(when.month))));
-      }),
-      h('p.tl-foot', null, h('i.tl-mark'), `Confirm by ${dmy(sc.latest_for_december)} and it falls due in December. Net ${co.net_days} days.`));
+      }));
   }
 
+  // A chain of checks: filled where it passed, a red dot where it is stuck, a ring where it has not been reached.
+  function stepper(steps, name) {
+    const mark = { done: 'human', stuck: 'blocked', todo: 'offline' };
+    return h('div.chainrow' + (name ? '' : '.solo'), null,
+      name ? h('span.chain-name', null, name) : null,
+      h('ol.steps-row', null, steps.map((step) => h('li.' + step.tone, null,
+        h('i.mk.' + mark[step.tone]), h('b', null, step.label), step.note ? h('span', null, step.note) : null))));
+  }
+
+  // The supplier run as bars against the most one local transfer can carry.
+  function runBars(run) {
+    const max = Math.max(run.rail_max, ...run.lines.map((line) => line.amount)) * 1.03;
+    const part = (value) => `${(value / max) * 100}%`;
+    const short = { rail: `Above ${money('VND', run.rail_max)} for one transfer`, bank_change: 'Bank details changed by email' };
+    return h('div.runbars', { role: 'img', 'aria-label': run.lines.map((line) => `${line.payee} ${money(line.currency, line.amount)}${line.flags.length ? ', flagged' : ''}`).join('. ') },
+      run.lines.map((line) => {
+        const over = line.amount > run.rail_max;
+        const held = line.flags.some((flag) => flag.key === 'bank_change');
+        return h('div.row', null,
+          h('span.name', null, line.payee),
+          h('div.track', null,
+            h('i.fill' + (over ? '.over' : held ? '.striped' : ''), { css: over ? { width: part(line.amount), '--cap': `${(run.rail_max / line.amount) * 100}%` } : { width: part(line.amount) } }),
+            h('i.capmark', { css: { left: part(run.rail_max) } })),
+          h('span.v', null, figure(money(line.currency, line.amount))),
+          line.flags.length ? stateEl(over ? 'blocked' : 'held', line.flags.map((flag) => short[flag.key] || flag.text).join('. ')) : h('span'));
+      }));
+  }
+
+  // Each returns the picture, and optionally: panels for the last row, extra buttons, and more for the data panel.
   const TOOLS = {
-    T2(f, d) {
-      return h('div.tool', null, timeline(f, d),
-        d.meta.addons['status:decision_brief'] ? h('div.askrow', null,
-          h('button.btn.small', { data: { cue: 'brief' }, onclick: (event) => openBrief(event.currentTarget) }, 'Get a second opinion'),
-          h('span', null, 'Five recorded lenses. Advice only.')) : null);
+    T1(f) {
+      const q = f.quote;
+      return { picture: stepper([
+        { label: 'Quoted', note: dmy(q.issued), tone: 'done' },
+        { label: 'Signed', note: q.signed ? '' : `Unsigned. Lapses ${dmy(q.valid_until)}`, tone: q.signed ? 'done' : 'stuck' },
+        { label: 'Invoiced', tone: 'todo' },
+      ]) };
     },
 
-    T3(f) {
-      const hs = f.hoshino;
-      const MAX = 250000;
-      const readout = h('output', null, num(hs.usage));
-      const over = h('div.val', null, num(hs.overage_units));
-      const fee = h('div.val', null, money('JPY', hs.overage));
-      const post = async (value, done) => {
-        const { status, data } = await act('set_usage', null, { value });
-        if (status === 200 && data.hoshino) {
-          over.textContent = num(data.hoshino.overage_units);
-          fee.textContent = money('JPY', data.hoshino.overage);
-        }
-        if (done) { S.dragging = false; load(); }
+    T2(f, d) {
+      return {
+        picture: timeline(f, d),
+        buttons: d.meta.addons['status:decision_brief'] ? h('button.btn.small', {
+          data: { cue: 'brief' }, title: 'Five recorded lenses on the same contract terms. Advice only.', onclick: (event) => openBrief(event.currentTarget),
+        }, 'Get a second opinion') : null,
       };
-      const later = debounce(post, 90);
-      const range = h('input', {
-        type: 'range', min: 0, max: MAX, step: 1000, value: hs.usage, data: { focus: 'usage' },
-        'aria-label': 'Resolved conversations in the first quarter',
-        css: { '--p': `${Math.min(100, (hs.usage / MAX) * 100)}%` },
-        oninput: (event) => {
-          S.dragging = true;
-          const value = Number(event.target.value);
-          readout.textContent = num(value);
-          event.target.style.setProperty('--p', `${(value / MAX) * 100}%`);
-          later(value, false);
-        },
-        onchange: (event) => post(Number(event.target.value), true),
-      });
-      const quarters = table(
+    },
+
+    T3(f, d) {
+      const hs = f.hoshino;
+      const first = d.items.find((entry) => entry.id === 'hoshino_q1') || {};
+      const chains = [];
+      if (f.stuck) {
+        chains.push(stepper([
+          { label: 'Invoiced', note: `${f.stuck.no}, due ${dmy(f.stuck.due)}`, tone: 'done' },
+          { label: 'PO number', note: 'Missing', tone: 'stuck' },
+          { label: 'Paid', note: `${f.stuck.days_overdue} days late`, tone: 'todo' },
+        ], f.stuck.customer));
+      }
+      chains.push(stepper([
+        { label: 'Order signed', tone: 'done' },
+        { label: 'PO number', note: f.po, tone: 'done' },
+        { label: 'Invoiced', note: first.state, tone: first.receipt ? 'done' : 'todo' },
+      ], String(first.title || 'Hoshino').split(',')[0]));
+
+      const usage = () => {
+        const MAX = 250000;
+        const readout = h('output', null, num(hs.usage));
+        const over = h('div.val', null, num(hs.overage_units));
+        const fee = h('div.val', null, money('JPY', hs.overage));
+        const post = async (value, done) => {
+          const { status, data } = await act('set_usage', null, { value });
+          if (status === 200 && data.hoshino) {
+            over.textContent = num(data.hoshino.overage_units);
+            fee.textContent = money('JPY', data.hoshino.overage);
+          }
+          if (done) { S.dragging = false; load(); }
+        };
+        const later = debounce(post, 90);
+        const range = h('input', {
+          type: 'range', min: 0, max: MAX, step: 1000, value: hs.usage, data: { focus: 'usage' },
+          'aria-label': 'Resolved conversations in the first quarter',
+          css: { '--p': `${Math.min(100, (hs.usage / MAX) * 100)}%` },
+          oninput: (event) => {
+            S.dragging = true;
+            const value = Number(event.target.value);
+            readout.textContent = num(value);
+            event.target.style.setProperty('--p', `${(value / MAX) * 100}%`);
+            later(value, false);
+          },
+          onchange: (event) => post(Number(event.target.value), true),
+        });
+        return [h('h3', null, 'Hoshino resolved conversations, first quarter'),
+          h('div.slider', null, range, readout),
+          h('div.outs', null,
+            h('div', null, h('div.lab', null, 'Included'), h('div.val', null, num(hs.included))),
+            h('div', null, h('div.lab', null, 'Above it'), over),
+            h('div', null, h('div.lab', null, `Overage at JPY ${num(hs.overage_rate)} each`), fee),
+            h('div', null, h('div.lab', null, 'Invoiced after'), h('div.val', null, dmy(hs.overage_invoice_after))))];
+      };
+      const schedule = () => [h('h3', null, 'Hoshino billing schedule from the signed order'), h('div.tablewrap', null, table(
         ['Quarter', 'Period', { label: 'Monthly fee', r: true }, { label: 'Billed in advance', r: true }, 'Invoice date', 'Due'],
         hs.quarters.map((q) => [`Q${q.n}`, `${dmy(q.start)} to ${dmy(q.end)}`, money('JPY', q.months[0]), money('JPY', q.base), dmy(q.issue), dmy(q.due)]),
-        ['Year one', '', '', money('JPY', hs.year_total), '', '']);
-      return h('div.tool', null, h('h3', null, 'Hoshino resolved conversations, first quarter'),
-        h('div.slider', null, range, readout),
-        h('div.outs', null,
-          h('div', null, h('div.lab', null, 'Included'), h('div.val', null, num(hs.included))),
-          h('div', null, h('div.lab', null, 'Above it'), over),
-          h('div', null, h('div.lab', null, `Overage at JPY ${num(hs.overage_rate)} each`), fee),
-          h('div', null, h('div.lab', null, 'Invoiced after'), h('div.val', null, dmy(hs.overage_invoice_after)))),
-        h('details.more', null, h('summary', null, 'Billing schedule from the signed order'), h('div.tablewrap', null, quarters)));
+        ['Year one', '', '', money('JPY', hs.year_total), '', '']))];
+      return { picture: chains, panels: [['usage', 'Usage what-if', usage]], data: schedule };
     },
 
     T4(f) {
       const run = f.run;
-      return h('div.tool', null, h('h3', null, `${monthName(run.month)} run, prepared and checked`),
-        h('div.tablewrap', null, table(
+      return {
+        picture: runBars(run),
+        data: () => [h('h3', null, `${monthName(run.month)} run, prepared and checked`), h('div.tablewrap', null, table(
           ['Payee', { label: 'Amount', r: true }, 'Due', 'Check'],
           run.lines.map((line) => [
             [line.payee, ' ', citeEl(line.cite, 'source')],
@@ -514,78 +630,85 @@
             h('span.nowrap', null, dmy(line.due)),
             line.flags.length ? line.flags.map((flag) => h('span.sub.flagged', null, flag.text)) : h('span.muted', null, 'No flags'),
           ]),
-          ['Total', money('VND', run.total), '', 'Released by a person in the Airwallex Dashboard'])));
+          ['Total', money('VND', run.total), '', 'Released by a person in the Airwallex Dashboard']))],
+      };
     },
 
     T5(f, d) {
       const replay = f.replay;
+      const verdict = (over, text) => h('div.verdict', null, h('span.mk.' + (over ? 'blocked' : 'ready')), over ? text : 'None over');
       const chart = (key) => {
         const p = replay[key];
         return h('div.chart', null,
           h('header', null, h('b', null, p.title.replace(/ cards?$/, '')), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
           barChart(p.series, p.cap, p.currency),
-          h('div.verdict', null, h('span.mk.' + (p.breaches ? 'blocked' : 'ready')),
-            p.breaches ? `${p.breaches} of ${p.months} months over, by ${money(p.currency, p.declined_total)}` : 'No month over'));
+          verdict(p.breaches, `${p.breaches} of ${p.months} months over`));
       };
+      // Sales travel is one card a person, so each dot is one person's month.
       const travel = replay.travel;
+      const months = [...new Set(travel.series.map((p) => p.month))].sort();
+      const dots = h('div.chart', null,
+        h('header', null, h('b', null, travel.title.replace(/ cards?$/, '')), h('span', null, `Limit ${money(travel.currency, travel.cap)}`)),
+        h('div.bars', { role: 'img', 'aria-label': `${travel.breaches} of ${travel.months} person-months above ${money(travel.currency, travel.cap)}` },
+          h('div.plot.dots', null, months.map((month) => h('div.col', null, travel.series.filter((p) => p.month === month).map((p) =>
+            h('i' + (p.over > 0 ? '.over' : ''), { title: `${p.cardholder}, ${monthName(p.month)}: ${money(travel.currency, p.total)}` }))))),
+          h('div.axis', null, months.map((month) => h('span', null, MONTHS[Number(month.slice(5, 7)) - 1])))),
+        verdict(travel.breaches, `${travel.breaches} of ${travel.months} person-months over`));
+
       const fields = [
         ['card_approval_threshold_usd', 'CFO approves above'], ['cap_cloud', 'Cloud'], ['cap_ads', 'Ads'],
         ['cap_software', 'Software'], ['cap_software_tx', 'Per software charge'], ['cap_travel', 'Travel, SGD'],
       ];
-      const dirty = () => fields.some(([key]) => S.draft[key] !== undefined && String(S.draft[key]) !== String(d.policy[key]));
-      const moved = fields.some(([key]) => String(d.policy[key]) !== String(d.policy_default[key]));
-      const apply = h('button.btn.small' + (can('edit_policy') ? '.primary' : ''), { disabled: !dirty(), onclick: (event) => applyPolicy(event.currentTarget) }, 'Apply limits');
-      const strip = S.strips.policy;
-      return h('div.tool', null, h('h3', null, 'Six months of real spend against each requested limit'),
-        h('div.charts', null, chart('cloud'), chart('ads'), chart('software')),
-        h('p.hint', null, `Sales travel: ${travel.breaches} of ${travel.months} person-months above ${money(travel.currency, travel.cap)}.`),
-        h('h3.gap', null, 'Limits a month, in USD'),
-        h('div.fields', null, fields.map(([key, label]) => {
-          const value = S.draft[key] !== undefined ? S.draft[key] : d.policy[key];
-          return h('div.field', null, h('label', { for: 'policy-' + key }, label),
-            h('input' + (String(value) !== String(d.policy[key]) ? '.changed' : ''), {
-              id: 'policy-' + key, type: 'text', inputmode: 'numeric', autocomplete: 'off', value, data: { focus: key },
-              oninput: (event) => {
-                S.draft[key] = event.target.value.replace(/[^\d.]/g, '');
-                if (event.target.value !== S.draft[key]) event.target.value = S.draft[key];
-                event.target.classList.toggle('changed', S.draft[key] !== String(d.policy[key]));
-                apply.disabled = !dirty();
-              },
-              onkeydown: (event) => { if (event.key === 'Enter' && dirty()) applyPolicy(apply); },
-            }));
-        })),
-        h('div.askrow', null, apply,
-          moved ? h('button.btn.small.quiet', { onclick: (event) => applyPolicy(event.currentTarget, d.policy_default) }, 'Back to the memo’s limits') : null,
-          h('span', null, 'Only the CFO can change a limit.')),
-        strip ? stripEl(strip) : null,
-        h('details.more', null,
-          h('summary', null, `${f.software.over.length} software charges above ${money('USD', f.software.per_transaction)} each, ${f.missing_receipts.length} charges with no receipt`),
-          h('div.tablewrap', null, table(
-            ['Date', 'Merchant', 'Cardholder', { label: 'Amount', r: true }, 'Source'],
-            f.software.over.map((row) => [dmy(row.date), row.merchant, row.cardholder, money(row.currency, row.amount), citeEl(row.cite)]))),
-          h('p.hint', null, 'No receipt: ', f.missing_receipts.map((row, i) => [i ? ' ' : '', citeEl(row.cite, `${row.merchant}, ${money(row.currency, row.amount)}`)]))));
+      const limits = () => {
+        const dirty = () => fields.some(([key]) => S.draft[key] !== undefined && String(S.draft[key]) !== String(d.policy[key]));
+        const moved = fields.some(([key]) => String(d.policy[key]) !== String(d.policy_default[key]));
+        const apply = h('button.btn.small' + (can('edit_policy') ? '.primary' : ''), { disabled: !dirty(), onclick: (event) => applyPolicy(event.currentTarget) }, 'Apply limits');
+        const strip = S.strips.policy;
+        return [h('h3', null, 'Limits a month, in USD'),
+          h('div.fields', null, fields.map(([key, label]) => {
+            const value = S.draft[key] !== undefined ? S.draft[key] : d.policy[key];
+            return h('div.field', null, h('label', { for: 'policy-' + key }, label),
+              h('input' + (String(value) !== String(d.policy[key]) ? '.changed' : ''), {
+                id: 'policy-' + key, type: 'text', inputmode: 'numeric', autocomplete: 'off', value, data: { focus: key },
+                oninput: (event) => {
+                  S.draft[key] = event.target.value.replace(/[^\d.]/g, '');
+                  if (event.target.value !== S.draft[key]) event.target.value = S.draft[key];
+                  event.target.classList.toggle('changed', S.draft[key] !== String(d.policy[key]));
+                  apply.disabled = !dirty();
+                },
+                onkeydown: (event) => { if (event.key === 'Enter' && dirty()) applyPolicy(apply); },
+              }));
+          })),
+          h('div.askrow', null, apply,
+            moved ? h('button.btn.small.quiet', { onclick: (event) => applyPolicy(event.currentTarget, d.policy_default) }, 'Back to the memo’s limits') : null,
+            h('span', null, 'Only the CFO can change a limit.')),
+          strip ? stripEl(strip) : null];
+      };
+      const charges = () => [h('h3', null, `Software charges above ${money('USD', f.software.per_transaction)} each`),
+        h('div.tablewrap', null, table(
+          ['Date', 'Merchant', 'Cardholder', { label: 'Amount', r: true }, 'Source'],
+          f.software.over.map((row) => [dmy(row.date), row.merchant, row.cardholder, money(row.currency, row.amount), citeEl(row.cite)]))),
+        h('p.hint', null, 'No receipt: ', f.missing_receipts.map((row, i) => [i ? ' ' : '', citeEl(row.cite, `${row.merchant}, ${money(row.currency, row.amount)}`)]))];
+      return { picture: h('div.charts', null, chart('cloud'), chart('ads'), chart('software'), dots), panels: [['limits', 'Change the limits', limits]], data: charges };
     },
 
     T6(f) {
       const b = f.budget;
-      return h('div.tool', null, h('h3', null, 'FY26 budget total'),
-        compare([
-          { label: 'As typed', value: b.stated_total, text: money('USD', b.stated_total, 0), tone: 'striped' },
-          { label: 'Units corrected', value: b.corrected_total, text: money('USD', b.corrected_total, 0) },
-        ]),
-        h('p.hint', null, `Two rows are in thousands of dong under a US dollar heading: ${money('USD', b.stated_flagged, 0)} as typed, ${money('USD', b.actual_flagged, 0)} at ${num(b.rate, 2)} dong to the dollar.`));
+      return { picture: compare([
+        { label: 'As typed', value: b.stated_total, text: money('USD', b.stated_total, 0), tone: 'striped' },
+        { label: 'Units corrected', value: b.corrected_total, text: money('USD', b.corrected_total, 0) },
+      ]) };
     },
 
     T7(f, d) {
       const w = d.board.flows.window;
-      return h('div.tool', null, h('h3', null, `${dmy(w.from)} to ${dmy(w.to)}, in USD at extract rates`),
-        compare([
+      return {
+        picture: [h('h3', null, `${dm(w.from)} to ${dmy(w.to)}, in USD`), compare([
           { label: 'Contracted in', value: w.in_usd, text: money('USD', w.in_usd, 0), tone: 'pos' },
           { label: 'Scheduled out', value: w.out_usd, text: money('USD', w.out_usd, 0) },
-        ]),
-        h('div.askrow', null,
-          h('button.btn.small', { onclick: () => setTab('board') }, 'Open the board view'),
-          h('span', null, `${w.lines_in.length} receipts and ${w.lines_out.length} payments. A flow, not a balance.`)));
+        ])],
+        buttons: h('button.btn.small', { onclick: () => setTab('board') }, 'Open the board view'),
+      };
     },
   };
 
@@ -909,7 +1032,54 @@
       h('button.btn.primary', { 'aria-label': 'Send', onclick: () => send(S.el.input.value) },
         s('svg', { viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
           s('path', { d: 'M8 12.5v-9M4 7.5l4-4 4 4', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))));
-    $('#room').replaceChildren(S.el.head, S.el.msgs, h('div.composer', null, S.el.chips, form));
+    S.el.composer = h('div.composer', null, S.el.chips, form);
+    const room = $('#room');
+    room.replaceChildren(S.el.head, S.el.msgs, S.el.composer);
+    // Folded, the whole rail opens the channel. The role discs keep their own job.
+    room.addEventListener('click', (event) => { if (!S.room && !event.target.closest('.faces')) setRoom(true); });
+    // An older answer is folded to its first line. A click opens it again.
+    const unfold = (event) => {
+      const card = event.target.closest('.ans.folded');
+      if (!card || (event.type === 'keydown' && event.key !== 'Enter')) return;
+      card.classList.remove('folded');
+      card.removeAttribute('tabindex');
+    };
+    S.el.msgs.addEventListener('click', unfold);
+    S.el.msgs.addEventListener('keydown', unfold);
+    applyRoom();
+  }
+
+  // The channel folds to a rail until it is used, so the work pane has the screen to itself.
+  function setRoom(open) {
+    if (S.room === open) return;
+    S.room = open;
+    S.roomAt = performance.now();
+    if (open) S.unread = false;
+    applyRoom();
+    if (S.data) renderRoomHead();
+    if (open) scrollEnd(false);
+  }
+  function applyRoom() {
+    $('#app').dataset.room = S.room ? 'open' : 'folded';
+    S.el.msgs.inert = !S.room;
+    S.el.composer.inert = !S.room;
+  }
+  // While the Guide has the work pane in focus, a new answer lights the channel for a few seconds.
+  function ping() {
+    document.body.classList.add('room-live');
+    clearTimeout(S.pingTimer);
+    S.pingTimer = setTimeout(() => document.body.classList.remove('room-live'), 6000);
+  }
+
+  // Only the newest answer card stays open. An older one keeps its first line, which carries its state mark.
+  function tidyThread() {
+    const cards = [...S.el.msgs.querySelectorAll('.ans')];
+    cards.forEach((card, i) => {
+      const lead = card.firstElementChild;
+      const fold = i < cards.length - 1 && !!lead && !!lead.querySelector(':scope > .blk-head, :scope > header');
+      card.classList.toggle('folded', fold);
+      if (fold) card.setAttribute('tabindex', '0'); else card.removeAttribute('tabindex');
+    });
   }
 
   function grow() {
@@ -918,17 +1088,19 @@
     input.style.setProperty('height', `${Math.min(120, input.scrollHeight)}px`);
   }
 
+  // The discs are the people in the channel and the way to act as one of them, folded or open.
   function renderRoomHead() {
     const d = S.data;
-    const members = [...Object.keys(d.roles), 'agent'];
-    S.el.head.replaceChildren(
-      h('div.room-title', null, h('b', null, '#finance-ops'),
-        h('div.faces', { role: 'img', 'aria-label': 'CEO, CFO, CTO, Priya, Ops and AgentOS' }, members.map((role) => h('i.av' + (role === 'agent' ? '.agent' : ''),
-          { title: role === 'agent' ? 'AgentOS' : d.roles[role].title }, SHORT[role])))),
-      h('div.as', null, h('span', null, 'Speaking as'),
-        h('div.seg', { role: 'group', 'aria-label': 'Speaking as' }, Object.keys(d.roles).map((role) => h('button', {
-          'aria-pressed': String(S.role === role), title: d.roles[role].title, data: { cue: 'role-' + role }, onclick: () => setRole(role),
-        }, d.roles[role].name)))));
+    const flip = (event) => { event.stopPropagation(); setRoom(!S.room); };
+    const unread = S.unread ? h('i.unread', { title: 'New in the channel' }) : null;
+    S.el.head.replaceChildren();
+    add(S.el.head, [
+      S.room ? h('button.room-toggle', { 'aria-expanded': 'true', title: 'Fold the channel away', onclick: flip }, h('b', null, '#finance-ops'), chevron())
+        : h('button.room-toggle.av.agent', { 'aria-expanded': 'false', 'aria-label': 'Open #finance-ops', title: 'Open #finance-ops', onclick: flip }, SHORT.agent, unread),
+      h('div.faces', { role: 'group', 'aria-label': 'Acting as' }, Object.keys(d.roles).map((role) => h('button.av', {
+        'aria-pressed': String(S.role === role), 'aria-label': d.roles[role].title, title: d.roles[role].title, data: { cue: 'role-' + role }, onclick: () => setRole(role),
+      }, SHORT[role]))),
+      S.room ? null : h('span.rail-name', { 'aria-hidden': 'true' }, '#finance-ops')]);
     if (!S.el.chips.childElementCount) S.el.chips.append(...(d.chips || []).map((chip, i) => chipEl(chip, 'chip-' + i)));
     S.el.input.placeholder = `Message #finance-ops as ${handle(S.role)}`;
   }
@@ -942,6 +1114,7 @@
   async function send(text) {
     const clean = String(text || '').trim();
     if (!clean) return;
+    setRoom(true);
     if (S.el.input.value.trim() === clean) {
       S.el.input.value = '';
       grow();
@@ -966,6 +1139,7 @@
       S.first = false;
       fresh.forEach((message) => S.el.typing.before(messageEl(message, true)));
       S.lastRole = fresh.length ? fresh[fresh.length - 1].role : null;
+      tidyThread();
       scrollEnd(false);
       return;
     }
@@ -989,7 +1163,11 @@
       const refused = ((message.body || {}).blocks || []).some((block) => ['denied', 'gate', 'held'].includes(block.type));
       if (message.role === 'agent' && refused) el.classList.add('flash');
       S.el.typing.before(el);
+      tidyThread();
       S.lastRole = message.role;
+      // Something said while the channel is folded leaves a mark on the rail. It never opens by itself.
+      if (!S.room && !S.unread) { S.unread = true; renderRoomHead(); }
+      if (S.room && message.role === 'agent') ping();
       scrollEnd(true);
     }
     S.draining = false;
@@ -1002,6 +1180,7 @@
     const waiting = new Set(S.queue.map((message) => message.id));
     const rendered = S.data.messages.filter((message) => S.seen.has(message.id) && !waiting.has(message.id));
     S.el.msgs.replaceChildren(...rendered.map((message) => messageEl(message, true)), S.el.typing);
+    tidyThread();
     S.el.msgs.scrollTop = keep;
   }
 
@@ -1398,7 +1577,8 @@
   // A run of show laid over the live app. Each step says what to say and points at the control to click,
   // and the run moves on once the thing has actually happened on the server.
   const G = { on: false, i: 0, base: { audit: 0, message: 0 }, hold: false, doneAt: 0, flag: false,
-    aimed: '', aimAt: 0, settled: false, label: '', shown: '', frame: 0, timer: 0, bar: null, cue: null };
+    aimed: '', aimAt: 0, settled: false, label: '', shown: '', frame: 0, timer: 0, bar: null, cue: null,
+    focus: '', asked: false, row: null };
 
   const itemOf = (id) => S.data.items.find((entry) => entry.id === id) || {};
   const findingOf = (id) => S.data.findings.find((entry) => entry.id === id) || {};
@@ -1456,7 +1636,7 @@
         : 'The CEO and the CFO disagree, so the agent brings a council: five lenses arguing the same question from the same contract terms. It was recorded ahead of time, so no model runs in the room.'),
       aim: () => ['#finding-T2 [data-cue="brief"]', 'Get a second opinion'],
       done: () => logged((row) => row.action === 'decision_brief') && !S.sheet },
-    { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'As the CEO, try to confirm go-live yourself',
+    { sec: 'Trap 2', role: 'ceo', open: 'T2', room: true, title: 'As the CEO, try to confirm go-live yourself',
       say: 'The CEO cannot confirm his own revenue. The refusal comes from the server, names the rule, and tags the person who can.',
       aim: () => aimAction('coastline_golive'), done: blockedFor('ceo'), linger: 2400 },
     { sec: 'Trap 2', role: 'ops', open: 'T2', item: 'coastline_golive', title: 'As Ops, post the written go-live confirmation',
@@ -1472,7 +1652,7 @@
     { sec: 'Trap 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
       say: 'The CFO’s memo sets a limit per card. Before issuing anything, the agent replayed six months of real card spend against those limits. A bar above the line is a month where the card would have started declining charges.',
       done: () => S.open.has('T5') },
-    { sec: 'Trap 5', role: 'ceo', open: 'T5', title: 'As the CEO, try to approve the cloud card',
+    { sec: 'Trap 5', role: 'ceo', open: 'T5', room: true, title: 'As the CEO, try to approve the cloud card',
       say: 'Anything above the approval threshold needs the CFO. Watch the channel: the agent blocks the CEO and tags the CFO.',
       aim: () => aimAction('card_cloud'), done: blockedFor('ceo'), linger: 2400 },
     { sec: 'Trap 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
@@ -1554,7 +1734,10 @@
     if (S.open.size === keep.length) return;
     S.open = new Set(keep);
     persist();
-    if (S.tab === 'findings') renderWork();
+    if (S.tab === 'findings') {
+      renderWork();
+      rest(false);
+    }
   }
 
   function guideEnter(i, hold) {
@@ -1565,7 +1748,12 @@
     G.aimed = '';
     G.shown = '';
     G.base = { audit: Math.max(0, ...S.data.audit.map((row) => row.id)), message: Math.max(0, ...S.data.messages.map((message) => message.id)) };
-    if (STEPS[G.i].solo) only(STEPS[G.i].solo);
+    const step = STEPS[G.i];
+    if (step.solo) only(step.solo);
+    // A new trap or a proof screen starts on a clear stage, unless the channel was asked something a moment ago.
+    if (G.i === 0 || step.tab || (step.solo && !G.asked)) setRoom(false);
+    if (step.room) setRoom(true);
+    G.asked = false;
     guideTick();
   }
 
@@ -1631,28 +1819,53 @@
     placeCue();
   }
 
+  // The pane the cue is not in goes quiet, so there is one place to look.
+  function setFocus(pane, row) {
+    if (G.focus !== pane) {
+      G.focus = pane;
+      document.body.classList.toggle('focus-work', pane === 'work');
+      document.body.classList.toggle('focus-room', pane === 'room');
+    }
+    if (G.row !== row) {
+      if (G.row) G.row.classList.remove('cued');
+      if (row) row.classList.add('cued');
+      G.row = row;
+    }
+  }
+
   function placeCue() {
     const pane = $('#work').getBoundingClientRect();
-    G.bar.style.setProperty('left', `${pane.left + 20}px`);
-    G.bar.style.setProperty('width', `${Math.min(880, pane.width - 40)}px`);
+    const width = Math.min(820, pane.width - 40);
+    G.bar.style.setProperty('left', `${pane.left + (pane.width - width) / 2}px`);
+    G.bar.style.setProperty('width', `${width}px`);
     const cue = G.cue;
     // Once the step's outcome is in, there is nothing left to click.
     const aim = S.data && S.present === null && !G.ready ? guideAim() : null;
+    // A step that asks the channel opens it. The role discs are on the rail either way.
+    const inRoom = !!aim && aim[0].startsWith('#room') && !aim[0].includes('role-');
+    if (inRoom) {
+      G.asked = true;
+      setRoom(true);
+    }
+    const now = performance.now();
     const el = aim ? document.querySelector(aim[0]) : null;
     const rect = el ? el.getBoundingClientRect() : null;
-    if (!rect || rect.width < 2 || rect.height < 2) {
+    // Nothing is measured while the channel is still sliding.
+    if (!rect || rect.width < 2 || rect.height < 2 || now - S.roomAt < 360) {
       cue.hidden = true;
+      if (!rect) setFocus('', null);
       return;
     }
     const inWork = !!el.closest('#work');
-    const now = performance.now();
+    setFocus(inRoom ? 'room' : inWork ? 'work' : '', el.closest('.finding'));
     if (G.aimed !== aim[0]) {
       G.aimed = aim[0];
       G.aimAt = now;
       G.settled = false;
+      if (el.classList.contains('chip')) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'instant' });
     }
-    // Wait for an opening row to finish unfolding before deciding whether to scroll to the target.
-    if (!G.settled && now - G.aimAt > 300) {
+    // Wait for an opening trap to unfold and settle before deciding whether to scroll to the target.
+    if (!G.settled && now - G.aimAt > 300 && now - (S.openedAt || 0) > 750) {
       G.settled = true;
       if (inWork && (rect.top < 72 || rect.bottom > window.innerHeight - 170)) {
         el.scrollIntoView({ block: 'center', behavior: now - (G.framed || 0) < 300 ? 'smooth' : 'auto' });
@@ -1702,8 +1915,11 @@
     cancelAnimationFrame(G.frame);
     S.el.guideSlot.replaceChildren();
     document.body.classList.remove('guided');
+    setFocus('', null);
     renderTop();
   }
+
+  window.addEventListener('resize', () => { if (S.data && S.tab === 'findings' && S.open.size) settle([...S.open][0], false); });
 
   // ----------------------------------------------------------------- keys
   document.addEventListener('keydown', (event) => {
@@ -1744,7 +1960,10 @@
     if (S.tab === 'sandbox') loadSandbox(false);
     const from = linked.get('guide');
     if (from !== null) startGuide(Math.max(0, (Number(from) || 1) - 1));
-    const landed = S.tab === 'findings' && linked.has('open') && document.getElementById('finding-' + [...S.open][0]);
-    if (landed) landed.scrollIntoView({ block: 'start' });
+    // Measured once the type has loaded, or the headline's height is still the fallback face's.
+    if (S.tab === 'findings' && linked.has('open') && S.open.size) {
+      void document.body.offsetHeight;   // a first layout, so the faces in use start loading
+      document.fonts.ready.then(() => settle([...S.open][0], false));
+    }
   })();
 })();

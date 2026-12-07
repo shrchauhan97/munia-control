@@ -47,6 +47,19 @@
   }
   const money = (currency, value, places) => `${currency} ${num(value, places !== undefined ? places : (WHOLE.has(currency) ? 0 : undefined))}`;
   const signed = (value, places) => (Number(value) < 0 ? '−' : '+') + num(Math.abs(Number(value)), places);
+  // "AUD 190,000" with the currency code set back, so a column of figures reads as numbers.
+  const figure = (value) => {
+    const parts = /^([A-Z]{3}) (.+)$/.exec(String(value));
+    return parts ? [h('span.ccy', null, parts[1]), ' ' + parts[2]] : String(value);
+  };
+  const dayOf = (iso) => {
+    const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    return Date.UTC(y, m - 1, d || 1) / 864e5;
+  };
+  const dm = (iso) => {
+    const [, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    return `${d} ${MONTHS[m - 1]}`;
+  };
 
   function dmy(iso) {
     if (!iso) return '';
@@ -201,19 +214,19 @@
     const d = S.data;
     const awx = d.meta.awx;
     const tabs = [['findings', 'Findings', d.summary.count], ['board', 'Board', null], ['sandbox', 'Sandbox', null], ['audit', 'Audit', d.audit.length || null]];
-    const status = awx.mode === 'live' ? ['live', 'Airwallex sandbox, live']
-      : awx.mode === 'cached' ? ['cached', `Cached snapshot, ${stamp(awx.snapshot_at)}`]
-        : ['offline', awx.snapshot_at ? `Offline rehearsal, snapshot of ${stamp(awx.snapshot_at)}` : 'Offline rehearsal'];
+    const status = awx.mode === 'live' ? ['live', 'Sandbox live']
+      : awx.mode === 'cached' ? ['cached', `Sandbox snapshot, ${stamp(awx.snapshot_at)}`]
+        : ['offline', 'Offline rehearsal'];
     $('#top').replaceChildren(
-      h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia'), h('span', null, 'Finance control center')),
+      h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia'), h('span', null, 'Finance control')),
       h('nav.tabs', { role: 'tablist', 'aria-label': 'Views' }, tabs.map(([key, label, count]) => h('button.tab', {
         role: 'tab', 'aria-selected': String(S.tab === key), data: { cue: 'tab-' + key }, onclick: () => setTab(key),
       }, label, count ? h('span.count', null, count) : null))),
       h('div.top-right', null,
         h('button.status', { title: awx.error || `Account ${awx.account}`, onclick: () => setTab('sandbox') }, h('span.mk.' + status[0]), status[1]),
-        h('button.btn.small', { 'aria-pressed': String(G.on), title: 'A guided run: what to say and where to click', onclick: () => (G.on ? stopGuide() : startGuide(0)) }, 'Guide'),
+        h('button.btn.small.quiet', { data: { cue: 'reset' }, onclick: askReset }, 'Reset'),
         h('button.btn.small', { onclick: () => openPresent(0) }, 'Present'),
-        h('button.btn.small.quiet', { data: { cue: 'reset' }, onclick: askReset }, 'Reset')));
+        h('button.btn.small' + (G.on ? '' : '.primary'), { 'aria-pressed': String(G.on), title: 'A guided run: what to say and where to click', onclick: () => (G.on ? stopGuide() : startGuide(0)) }, 'Guide')));
   }
 
   // ----------------------------------------------------------------- work
@@ -240,7 +253,6 @@
   }
 
   const stateEl = (tone, word) => h('span.state', null, h('span.mk.' + (tone || 'offline')), word);
-  const ticks = () => ['tl', 'tr', 'bl', 'br'].map((corner) => h('i.tk.' + corner));
 
   function citeEl(cite, label) {
     if (!cite) return null;
@@ -263,15 +275,16 @@
   function viewFindings() {
     const d = S.data;
     const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), data: { cue: 'mode-' + key }, onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
+    const lanes = d.summary.lanes;
     return h('div.view', null,
-      h('div.view-head', null,
-        h('div', null,
-          h('h1', null, 'Seven traps in Munia’s finance data'),
-          h('p', null, `Each with its evidence, what it means for the CEO, and the control the CFO gets. Data pack extract of ${dmy(d.meta.as_of)}.`)),
-        h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By finding'), seg('lane', 'By lane'))),
-      h('div.figs', null, d.summary.figures.map((f) => h('button.fig', { onclick: () => openFinding(f.finding) },
-        h('span.lab', null, f.label), h('span.val', null, f.value), h('span.note', null, f.note)))),
-      S.mode === 'finding' ? h('div.ticks', null, ticks(), d.findings.map(findingRow)) : lanesView(d));
+      h('header.hero', null,
+        h('h1', null, h('span.hero-n', null, d.summary.count), h('span', null, 'traps in Munia’s finance data')),
+        h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By trap'), seg('lane', 'By lane'))),
+      h('div.tally', null,
+        [['ready', 'ready'], ['held', 'held'], ['human', 'for a person'], ['done', 'done']].map(([key, word]) =>
+          h('span.state', null, h('span.mk.' + key), h('b', null, lanes[key]), word)),
+        h('span.asof', null, `Extract of ${dmy(d.meta.as_of)}`)),
+      S.mode === 'finding' ? h('div.card.traps', null, d.findings.map(findingRow)) : lanesView(d));
   }
 
   function openFinding(id) {
@@ -303,8 +316,8 @@
         },
       },
       h('span.n', null, String(f.n).padStart(2, '0')),
-      h('span.what', null, h('b', null, f.title), h('span', null, f.subject)),
-      h('span.figure', null, h('b', null, f.figure.value), h('span', null, f.figure.note)),
+      h('span.what', null, f.title),
+      h('span.figure', { title: f.figure.note }, figure(f.figure.value)),
       stateEl(f.state.tone, f.state.word),
       s('svg', { class: 'chev', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
         s('path', { d: 'M6 3.5 10.5 8 6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))),
@@ -316,18 +329,20 @@
     const d = S.data;
     const items = f.items.map((id) => d.items.find((entry) => entry.id === id)).filter(Boolean);
     const tool = TOOLS[f.id] ? TOOLS[f.id](f, d) : null;
+    const seen = new Set();
+    const sources = [...f.evidence, ...items].map((e) => e.cite).filter((cite) => cite && !seen.has(cite.label) && seen.add(cite.label));
     return h('div.finding-body', null,
-      h('div.lenses', null,
-        h('div', null, h('h3', null, 'What the data shows'),
-          h('ul.evidence', null, f.evidence.map((e) => h('li', null, e.text, ' ', citeEl(e.cite))))),
-        h('div.reads', null,
-          h('div.read', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
-          h('div.read.cfo', null, h('h3', null, 'Control for the CFO'), h('p', null, f.cfo)))),
+      h('p.subject', null, `${f.subject}. ${f.figure.value} ${f.figure.note}.`),
       tool,
-      items.length ? h('div.queue', null, h('h3', null, 'Release queue'), items.map(itemRow)) : null,
-      h('div.askrow', null,
-        h('button.btn.small', { onclick: () => send(f.ask) }, 'Ask in #finance-ops'),
-        h('span', null, `“${f.ask}” as ${handle(S.role)}`)));
+      h('div.reads', null,
+        h('div.read', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
+        h('div.read.cfo', null, h('h3', null, 'For the CFO'), h('p', null, f.cfo))),
+      h('div.proof', null,
+        h('ul.evidence', { 'aria-label': 'Sources' }, sources.map((cite) => h('li', null, citeEl(cite)))),
+        h('button.btn.small.quiet', { title: `“${f.ask}” as ${handle(S.role)}`, onclick: () => send(f.ask) }, 'Ask the channel')),
+      h('details.more', null, h('summary', null, 'What the data shows'),
+        h('ul', null, f.evidence.map((e) => h('li', null, e.text)))),
+      items.length ? h('div.queue', null, items.map((item) => itemRow(item, true))) : null);
   }
 
   // Held items with no button of their own still get one, so the refusal can be shown live.
@@ -341,7 +356,7 @@
     return h('button.btn.small' + (strong ? '.primary' : ''), { data: { cue: `act-${item.id}-${action.key}` }, onclick: (event) => runAction(event.currentTarget, item.id, action) }, action.label);
   }
 
-  function itemRow(item) {
+  function itemRow(item, sourced) {
     const strip = S.strips[item.id];
     const actions = [];
     if (item.action) actions.push(actionButton(item, item.action, true));
@@ -349,9 +364,9 @@
     if (!item.action && TRY[item.id]) actions.push(actionButton(item, TRY[item.id], false));
     const receipt = item.receipt;
     return h('div.item', { id: 'item-' + item.id },
-      h('div.main', null, h('b', null, item.title), h('span', null, item.reason),
-        h('span', null, item.sub, item.sub && item.cite ? ' · ' : null, citeEl(item.cite))),
-      h('div.amt', null, item.amount ? [money(item.amount.currency, item.amount.value), item.amount.per ? h('small', null, 'a ' + item.amount.per) : null] : null),
+      h('div.main', { title: item.sub || null }, h('b', null, item.title),
+        h('span', null, item.reason, sourced === true || !item.cite ? null : [' ', citeEl(item.cite)])),
+      h('div.amt', null, item.amount ? [figure(money(item.amount.currency, item.amount.value)), item.amount.per ? h('small', null, 'a ' + item.amount.per) : null] : null),
       stateEl(item.lane, item.state),
       h('div.acts', null, actions),
       receipt ? h('div.strip' + (receipt.mode === 'live' ? '.pos' : ''), null,
@@ -367,12 +382,12 @@
     const groups = [
       ['ready', 'Ready', (i) => i.lane === 'ready', 'Nothing is waiting to be staged.'],
       ['held', 'Held', (i) => i.lane === 'held' || i.lane === 'blocked', 'Nothing is held.'],
-      ['human', 'Human release only', (i) => i.lane === 'human', 'Nothing is waiting on a person.'],
+      ['human', 'For a person', (i) => i.lane === 'human', 'Nothing is waiting on a person.'],
       ['done', 'Done in this run', (i) => i.lane === 'done', 'Nothing has been released in this run yet.'],
     ];
     return h('div', null, groups.map(([tone, label, test, empty]) => {
       const rows = d.items.filter(test);
-      return h('section.lane', null,
+      return h('section.lane.card', null,
         h('header', null, h('span.mk.' + tone), label, h('span', null, rows.length)),
         rows.length ? rows.map(itemRow) : h('div.empty', null, empty));
     }));
@@ -386,7 +401,8 @@
     return h('div.bars', { role: 'img', 'aria-label': `Monthly spend against a limit of ${money(currency, cap)}. ${over} of ${series.length} months are over.` },
       h('div.plot', null,
         h('div.capline', { css: { bottom: part(cap) } }),
-        series.map((p) => h('div.col', null, h('div.bar' + (p.over > 0 ? '.over' : ''), { css: { height: part(p.total) } },
+        series.map((p) => h('div.col', null, h('div.bar' + (p.over > 0 ? '.over' : ''),
+          { css: p.over > 0 ? { height: part(p.total), '--cap': `${(cap / p.total) * 100}%` } : { height: part(p.total) } },
           p.over > 0 ? h('span', null, num(p.total, 0)) : null)))),
       h('div.axis', null, series.map((p) => h('span', null, MONTHS[Number(String(p.month).slice(5, 7)) - 1]))));
   }
@@ -395,29 +411,54 @@
     const max = Math.max(...rows.map((r) => r.value)) || 1;
     return h('div.cmp', null, rows.map((r) => h('div.row', null,
       h('span', null, r.label),
-      h('div.track', null, h('div.fill' + (r.striped ? '.striped' : ''), { css: { width: `${Math.max(0.5, (r.value / max) * 100)}%` } })),
-      h('span.v', null, r.text))));
+      h('div.track', null, h('div.fill' + (r.tone ? '.' + r.tone : ''), { css: { width: `${Math.max(0.5, (r.value / max) * 100)}%` } })),
+      h('span.v', null, figure(r.text)))));
+  }
+
+  // Coastline on a calendar: each row runs from the written confirmation to the day the invoice falls due.
+  function timeline(f, d) {
+    const sc = f.scenarios;
+    const co = d.board.coastline;
+    const rows = [['On target', sc.target, false], ['Three weeks late', sc.slip, false]];
+    if (sc.confirmed) rows.push(['Confirmed', sc.confirmed, true]);
+    const dates = rows.flatMap(([, when]) => [when.confirmed, when.due]).concat(sc.latest_for_december).sort();
+    const months = [];
+    let [y, m] = dates[0].slice(0, 7).split('-').map(Number);
+    for (;;) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      months.push(key);
+      if (key >= dates[dates.length - 1].slice(0, 7)) break;
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+    const next = (key) => { const [ky, km] = key.split('-').map(Number); return Date.UTC(ky, km, 1) / 864e5; };
+    const from = dayOf(months[0]);
+    const span = next(months[months.length - 1]) - from;
+    const at = (days) => `${((days - from) / span) * 100}%`;
+    const wide = (days) => `${(days / span) * 100}%`;
+    const band = (key) => ({ '--l': at(dayOf(key)), '--w': wide(next(key) - dayOf(key)) });
+    return h('div.tl', { role: 'img', 'aria-label': rows.map(([name, when]) => `${name}: confirmed ${dmy(when.confirmed)}, due ${dmy(when.due)}`).join('. ') },
+      h('div.tl-row.tl-head', null, h('span'),
+        h('div.tl-track', null, months.map((key) => h('span.tl-month' + (key === co.december ? '.on' : ''), { css: band(key) }, monthName(key)))), h('span')),
+      rows.map(([name, when, real]) => {
+        const lands = when.month === co.december;
+        return h('div.tl-row', null,
+          h('span.tl-name', null, name),
+          h('div.tl-track', null,
+            months.map((key) => h('i.tl-band' + (key === co.december ? '.on' : ''), { css: band(key) })),
+            h('i.tl-mark', { css: { '--l': at(dayOf(sc.latest_for_december)) } }),
+            h('i.tl-bar' + (lands ? '.in' : '.out') + (real ? '' : '.striped'), { css: { '--l': at(dayOf(when.confirmed)), '--w': wide(dayOf(when.due) - dayOf(when.confirmed)) } })),
+          h('span.tl-when', null, h('span.mono', null, `${dm(when.confirmed)} → ${dm(when.due)}`), stateEl(lands ? 'ready' : 'held', monthName(when.month))));
+      }),
+      h('p.tl-foot', null, h('i.tl-mark'), `Confirm by ${dmy(sc.latest_for_december)} and it falls due in December. Net ${co.net_days} days.`));
   }
 
   const TOOLS = {
     T2(f, d) {
-      const sc = f.scenarios;
-      const december = d.board.coastline.december;
-      const verdict = (when) => (when.month === december
-        ? h('div.note', null, h('span.mk.ready'), 'Lands in December')
-        : h('div.note', null, h('span.mk.held'), `Lands in ${monthName(when.month)}`));
-      return h('div.tool', null, h('h3', null, 'When the AUD 190,000 falls due'),
-        h('div.scn', null,
-          h('div', { data: { on: 'false' } }, h('div.lab', null, `On the ${dmy(sc.target.confirmed)} target`), h('div.val', null, `Due ${dmy(sc.target.due)}`), verdict(sc.target)),
-          h('div', { data: { on: 'false' } }, h('div.lab', null, `Slips three weeks to ${dmy(sc.slip.confirmed)}`), h('div.val', null, `Due ${dmy(sc.slip.due)}`), verdict(sc.slip)),
-          sc.confirmed
-            ? h('div', { data: { on: 'true' } }, h('div.lab', null, `Confirmed in writing, ${dmy(sc.confirmed.confirmed)}`), h('div.val', null, `Due ${dmy(sc.confirmed.due)}`), verdict(sc.confirmed))
-            : h('div', { data: { on: 'false' } }, h('div.lab', null, 'Last day to confirm and still land in December'), h('div.val', null, dmy(sc.latest_for_december)),
-              h('div.note', null, `Net ${d.board.coastline.net_days} days from the confirmation`))),
-        h('p.hint', null, 'Dates are calculated from the signed order form. Nothing is invoiced until Ops posts the confirmation.'),
+      return h('div.tool', null, timeline(f, d),
         d.meta.addons['status:decision_brief'] ? h('div.askrow', null,
           h('button.btn.small', { data: { cue: 'brief' }, onclick: (event) => openBrief(event.currentTarget) }, 'Get a second opinion'),
-          h('span', null, 'Five recorded lenses on whether December should count it. Advice only.')) : null);
+          h('span', null, 'Five recorded lenses. Advice only.')) : null);
     },
 
     T3(f) {
@@ -452,20 +493,19 @@
         ['Quarter', 'Period', { label: 'Monthly fee', r: true }, { label: 'Billed in advance', r: true }, 'Invoice date', 'Due'],
         hs.quarters.map((q) => [`Q${q.n}`, `${dmy(q.start)} to ${dmy(q.end)}`, money('JPY', q.months[0]), money('JPY', q.base), dmy(q.issue), dmy(q.due)]),
         ['Year one', '', '', money('JPY', hs.year_total), '', '']);
-      return h('div.tool', null, h('h3', null, 'Hoshino usage in the first quarter'),
+      return h('div.tool', null, h('h3', null, 'Hoshino resolved conversations, first quarter'),
         h('div.slider', null, range, readout),
         h('div.outs', null,
-          h('div', null, h('div.lab', null, 'Included a quarter'), h('div.val', null, num(hs.included))),
-          h('div', null, h('div.lab', null, 'Above the allowance'), over),
+          h('div', null, h('div.lab', null, 'Included'), h('div.val', null, num(hs.included))),
+          h('div', null, h('div.lab', null, 'Above it'), over),
           h('div', null, h('div.lab', null, `Overage at JPY ${num(hs.overage_rate)} each`), fee),
-          h('div', null, h('div.lab', null, 'Invoiced in arrears after'), h('div.val', null, dmy(hs.overage_invoice_after)))),
-        h('p.hint', null, 'Usage is a staged input. The allowance, the rate and the ramp below come from the signed order form.'),
-        h('div.tablewrap', null, quarters));
+          h('div', null, h('div.lab', null, 'Invoiced after'), h('div.val', null, dmy(hs.overage_invoice_after)))),
+        h('details.more', null, h('summary', null, 'Billing schedule from the signed order'), h('div.tablewrap', null, quarters)));
     },
 
     T4(f) {
       const run = f.run;
-      return h('div.tool', null, h('h3', null, `The ${monthName(run.month)} run, prepared and checked`),
+      return h('div.tool', null, h('h3', null, `${monthName(run.month)} run, prepared and checked`),
         h('div.tablewrap', null, table(
           ['Payee', { label: 'Amount', r: true }, 'Due', 'Check'],
           run.lines.map((line) => [
@@ -485,20 +525,21 @@
           h('header', null, h('b', null, p.title.replace(/ cards?$/, '')), h('span', null, `Limit ${money(p.currency, p.cap)}`)),
           barChart(p.series, p.cap, p.currency),
           h('div.verdict', null, h('span.mk.' + (p.breaches ? 'blocked' : 'ready')),
-            p.breaches ? `${p.breaches} of ${p.months} months over the limit, by ${money(p.currency, p.declined_total)} in total` : 'No month over the limit'));
+            p.breaches ? `${p.breaches} of ${p.months} months over, by ${money(p.currency, p.declined_total)}` : 'No month over'));
       };
       const travel = replay.travel;
       const fields = [
-        ['card_approval_threshold_usd', 'CFO approval above, USD'], ['cap_cloud', 'Cloud limit, USD'], ['cap_ads', 'Ads limit, USD'],
-        ['cap_software', 'Software limit, USD'], ['cap_software_tx', 'Software per charge, USD'], ['cap_travel', 'Travel limit, SGD'],
+        ['card_approval_threshold_usd', 'CFO approves above'], ['cap_cloud', 'Cloud'], ['cap_ads', 'Ads'],
+        ['cap_software', 'Software'], ['cap_software_tx', 'Per software charge'], ['cap_travel', 'Travel, SGD'],
       ];
       const dirty = () => fields.some(([key]) => S.draft[key] !== undefined && String(S.draft[key]) !== String(d.policy[key]));
       const moved = fields.some(([key]) => String(d.policy[key]) !== String(d.policy_default[key]));
       const apply = h('button.btn.small' + (can('edit_policy') ? '.primary' : ''), { disabled: !dirty(), onclick: (event) => applyPolicy(event.currentTarget) }, 'Apply limits');
       const strip = S.strips.policy;
-      return h('div.tool', null, h('h3', null, 'Six months of real card spend against the requested limits'),
+      return h('div.tool', null, h('h3', null, 'Six months of real spend against each requested limit'),
         h('div.charts', null, chart('cloud'), chart('ads'), chart('software')),
-        h('p.hint', null, `Sales travel: ${travel.breaches} of ${travel.months} person-months above ${money(travel.currency, travel.cap)}. Highest: ${travel.peak.cardholder}, ${monthName(travel.peak.month)}, ${money(travel.currency, travel.peak.total)}.`),
+        h('p.hint', null, `Sales travel: ${travel.breaches} of ${travel.months} person-months above ${money(travel.currency, travel.cap)}.`),
+        h('h3.gap', null, 'Limits a month, in USD'),
         h('div.fields', null, fields.map(([key, label]) => {
           const value = S.draft[key] !== undefined ? S.draft[key] : d.policy[key];
           return h('div.field', null, h('label', { for: 'policy-' + key }, label),
@@ -515,37 +556,36 @@
         })),
         h('div.askrow', null, apply,
           moved ? h('button.btn.small.quiet', { onclick: (event) => applyPolicy(event.currentTarget, d.policy_default) }, 'Back to the memo’s limits') : null,
-          h('span', null, 'Limits are the CFO’s to change. The replay and the queue recalculate on the server.')),
+          h('span', null, 'Only the CFO can change a limit.')),
         strip ? stripEl(strip) : null,
-        h('h3.gap', null, `Charges above the ${money('USD', f.software.per_transaction)} per-charge limit on the software card`),
-        h('div.tablewrap', null, table(
-          ['Date', 'Merchant', 'Cardholder', { label: 'Amount', r: true }, 'Source'],
-          f.software.over.map((row) => [dmy(row.date), row.merchant, row.cardholder, money(row.currency, row.amount), citeEl(row.cite)]))),
-        h('p.hint', null, `${f.missing_receipts.length} charges have no receipt on file: `,
-          f.missing_receipts.map((row, i) => [i ? ', ' : '', citeEl(row.cite, `${row.merchant} (${money(row.currency, row.amount)})`)]), '.'));
+        h('details.more', null,
+          h('summary', null, `${f.software.over.length} software charges above ${money('USD', f.software.per_transaction)} each, ${f.missing_receipts.length} charges with no receipt`),
+          h('div.tablewrap', null, table(
+            ['Date', 'Merchant', 'Cardholder', { label: 'Amount', r: true }, 'Source'],
+            f.software.over.map((row) => [dmy(row.date), row.merchant, row.cardholder, money(row.currency, row.amount), citeEl(row.cite)]))),
+          h('p.hint', null, 'No receipt: ', f.missing_receipts.map((row, i) => [i ? ' ' : '', citeEl(row.cite, `${row.merchant}, ${money(row.currency, row.amount)}`)]))));
     },
 
     T6(f) {
       const b = f.budget;
-      return h('div.tool', null, h('h3', null, 'FY26 budget total, as typed and with the units corrected'),
+      return h('div.tool', null, h('h3', null, 'FY26 budget total'),
         compare([
-          { label: 'As typed in the tab', value: b.stated_total, text: money('USD', b.stated_total, 0), striped: true },
-          { label: 'With units corrected', value: b.corrected_total, text: money('USD', b.corrected_total, 0) },
+          { label: 'As typed', value: b.stated_total, text: money('USD', b.stated_total, 0), tone: 'striped' },
+          { label: 'Units corrected', value: b.corrected_total, text: money('USD', b.corrected_total, 0) },
         ]),
-        h('p.hint', null, `Two rows state ${money('USD', b.stated_flagged, 0)}. They are in thousands of dong: at ${num(b.rate, 2)} to the dollar they come to ${money('USD', b.actual_flagged, 0)}, so the total is overstated by ${money('USD', b.overstated, 0)}.`));
+        h('p.hint', null, `Two rows are in thousands of dong under a US dollar heading: ${money('USD', b.stated_flagged, 0)} as typed, ${money('USD', b.actual_flagged, 0)} at ${num(b.rate, 2)} dong to the dollar.`));
     },
 
     T7(f, d) {
       const w = d.board.flows.window;
-      return h('div.tool', null, h('h3', null, `What can be said instead: ${dmy(w.from)} to ${dmy(w.to)}`),
+      return h('div.tool', null, h('h3', null, `${dmy(w.from)} to ${dmy(w.to)}, in USD at extract rates`),
         compare([
-          { label: 'Contracted money in', value: w.in_usd, text: money('USD', w.in_usd, 0) },
-          { label: 'Scheduled money out', value: w.out_usd, text: money('USD', w.out_usd, 0) },
+          { label: 'Contracted in', value: w.in_usd, text: money('USD', w.in_usd, 0), tone: 'pos' },
+          { label: 'Scheduled out', value: w.out_usd, text: money('USD', w.out_usd, 0) },
         ]),
-        h('p.hint', null, `${w.lines_in.length} receipts and ${w.lines_out.length} payments, each with a source row. ${d.board.flows.basis_note} This is a flow, not a balance.`),
         h('div.askrow', null,
           h('button.btn.small', { onclick: () => setTab('board') }, 'Open the board view'),
-          h('button.btn.small.quiet', { onclick: () => setTab('sandbox') }, 'See the sandbox test balances')));
+          h('span', null, `${w.lines_in.length} receipts and ${w.lines_out.length} payments. A flow, not a balance.`)));
     },
   };
 
@@ -880,8 +920,11 @@
 
   function renderRoomHead() {
     const d = S.data;
+    const members = [...Object.keys(d.roles), 'agent'];
     S.el.head.replaceChildren(
-      h('div.room-title', null, h('b', null, '#finance-ops'), h('span', null, 'CEO, CFO, CTO, Priya, Ops and AgentOS')),
+      h('div.room-title', null, h('b', null, '#finance-ops'),
+        h('div.faces', { role: 'img', 'aria-label': 'CEO, CFO, CTO, Priya, Ops and AgentOS' }, members.map((role) => h('i.av' + (role === 'agent' ? '.agent' : ''),
+          { title: role === 'agent' ? 'AgentOS' : d.roles[role].title }, SHORT[role])))),
       h('div.as', null, h('span', null, 'Speaking as'),
         h('div.seg', { role: 'group', 'aria-label': 'Speaking as' }, Object.keys(d.roles).map((role) => h('button', {
           'aria-pressed': String(S.role === role), title: d.roles[role].title, data: { cue: 'role-' + role }, onclick: () => setRole(role),
@@ -971,19 +1014,23 @@
     const body = message.body || {};
     const who = agent ? { name: 'AgentOS', title: 'Finance agent on Airwallex' } : (S.data.roles[message.role] || { name: message.role, title: '' });
     const text = body.text ? h('div.msg-text', null, mentions(body.text)) : null;
-    const blocks = (body.blocks || []).map(blockEl);
+    // An answer is plain text and at most one card. The card's parts are sections, not cards of their own.
+    const blocks = (body.blocks || []).map(blockEl).filter(Boolean);
+    const prompts = blocks.filter((block) => block.classList.contains('chips'));
+    const parts = blocks.filter((block) => !block.classList.contains('chips'));
     return h('div.msg' + (agent ? '.agent' : '') + (still ? '.still' : ''), { data: { id: message.id } },
       h('div.av' + (agent ? '.agent' : ''), { 'aria-hidden': 'true' }, SHORT[message.role] || '?'),
       h('div', null,
-        h('div.msg-head', null, h('b', null, who.name), h('span', null, who.title), h('time', null, clock(message.at))),
-        agent ? h('div.bubble', null, text, blocks, body.trace ? traceEl(body.trace) : null) : [text, blocks]));
+        h('div.msg-head', null, h('b', null, who.name), agent ? null : h('span', null, who.title), h('time', null, clock(message.at))),
+        text, parts.length ? h('div.ans', null, parts) : null, prompts,
+        agent && body.trace ? traceEl(body.trace) : null));
   }
 
   function traceEl(trace) {
     const parts = [`Matched as “${String(trace.intent || '').replace(/_/g, ' ')}” by rule, not by a model.`];
     if (trace.sources && trace.sources.length) parts.push(`Sources: ${trace.sources.join('; ')}.`);
     parts.push(trace.calls ? `${trace.calls} Airwallex CLI call${trace.calls === 1 ? '' : 's'}.` : 'No Airwallex call was needed.');
-    return h('details.trace', null, h('summary', null, 'How this was answered'), h('div', null, parts.join(' ')));
+    return h('details.trace', null, h('summary', null, 'How it answered'), h('div', null, parts.join(' ')));
   }
 
   const foot = (...parts) => {
@@ -1011,11 +1058,11 @@
       case 'replay':
         return h('div.blk', null, h('div.blk-head', null, block.title),
           h('div.mini', null, barChart(block.series, block.cap, block.currency)),
-          foot(h('span', null, block.note), h('span', null, 'Dashed line: the requested limit.')));
+          foot(h('span', null, block.note)));
       case 'actions':
         return h('div.blk', null, h('div.acts-list', null, block.items.map((item) => h('div.item', null,
           h('div.main', null, h('b', null, item.title),
-            h('span', null, item.amount ? `${money(item.amount.currency, item.amount.value)}${item.amount.per ? ' a ' + item.amount.per : ''} · ` : '', item.state)),
+            h('span', null, item.amount ? `${money(item.amount.currency, item.amount.value)}${item.amount.per ? ' a ' + item.amount.per : ''}. ` : '', item.state)),
           h('div.acts', null, item.action ? actionButton(item, item.action, true) : null)))));
       case 'denied':
         return h('div.blk.denied', null,
@@ -1073,7 +1120,7 @@
       const peak = Math.max(1, ...row.cells.map((c) => Math.max(c.in + c.held + c.renewal, c.out)));
       const part = (value) => `${(value / peak) * 100}%`;
       return h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
-        h('div.cur', null, h('b', null, row.currency), h('span', null, row.position === 'long' ? 'More in than out' : 'More out than in')),
+        h('div.cur', null, h('b', null, row.currency), h('span', null, row.position === 'long' ? 'Net in' : 'Net out')),
         row.cells.map((c) => h('div.flowcell', null,
           h('div.bars', null,
             h('div.bar.in', null,
@@ -1088,7 +1135,7 @@
             c.renewal ? [h('span', null, 'Unsigned'), h('b', null, num(c.renewal, 0))] : null))));
     });
     const totals = h('div.flowrow', { css: { '--cols': String(flows.months.length) } },
-      h('div.cur', null, h('b', null, 'All, in USD'), h('span', null, 'At extract rates')),
+      h('div.cur', null, h('b', null, 'All, USD'), h('span', null, 'Extract rates')),
       flows.totals.map((t) => h('div.flowcell', null, h('div.fig2', null,
         h('span', null, 'In'), h('b', null, num(t.in_usd, 0)), h('span', null, 'Out'), h('b', null, num(t.out_usd, 0)),
         h('span', null, 'Net'), h('b', null, signed(t.net_usd, 0)),
@@ -1099,26 +1146,24 @@
     return h('div.view', null,
       h('div.view-head', null, h('div', null,
         h('h1', null, 'Board view'),
-        h('p', null, `Contracted money in and scheduled money out, by currency, from the extract of ${dmy(d.meta.as_of)}. No balance is shown because none is in the data.`))),
-      h('div.figs', null,
-        h('div.fig', null, h('span.lab', null, 'Contracted annual value'), h('span.val', null, money('USD', co.arr_usd, 0)), h('span.note', null, `${co.customers} customers, billed in ${co.arr.length} currencies`)),
-        h('div.fig', null, h('span.lab', null, `Next 30 days, in less out`), h('span.val', null, `USD ${signed(w.net_usd, 0)}`), h('span.note', null, `${dmy(w.from)} to ${dmy(w.to)}`)),
-        h('div.fig', null, h('span.lab', null, `Coastline ${money('AUD', coastline.milestone)}`),
-          h('span.val', null, coastline.confirmed ? `Due ${dmy(coastline.confirmed.due)}` : 'Held'),
-          h('span.note', null, !coastline.confirmed ? 'Waiting for written go-live confirmation'
-            : coastline.confirmed.month === coastline.december ? 'Confirmed in writing. Lands in December.' : 'Confirmed in writing. Lands outside December.')),
-        h('div.fig', null, h('span.lab', null, 'Cost of the DBS and Wise route'), h('span.val', null, money('USD', cost.total_usd, 0)), h('span.note', null, `${cost.months} months, about ${money('USD', cost.annualised_usd, 0)} a year`))),
+        h('p', null, `Extract of ${dmy(d.meta.as_of)}. The data holds no bank balance, so none is shown.`))),
+      h('div.card.stats', null,
+        h('div.stat', null, h('span.lab', null, 'Contracted a year'), h('span.val', null, figure(money('USD', co.arr_usd, 0))), h('span.note', null, `${co.customers} customers, ${co.arr.length} currencies`)),
+        h('div.stat', null, h('span.lab', null, 'Next 30 days, in less out'), h('span.val', null, figure(`USD ${signed(w.net_usd, 0)}`)), h('span.note', null, `${dm(w.from)} to ${dmy(w.to)}`)),
+        h('div.stat', null, h('span.lab', null, 'Coastline'), h('span.val', null, figure(money('AUD', coastline.milestone))),
+          stateEl(!coastline.confirmed ? 'held' : coastline.confirmed.month === coastline.december ? 'ready' : 'held',
+            !coastline.confirmed ? 'Held for go-live proof' : `Due ${dmy(coastline.confirmed.due)}`)),
+        h('div.stat', null, h('span.lab', null, 'Cost of the DBS and Wise route'), h('span.val', null, figure(money('USD', cost.total_usd, 0))), h('span.note', null, `${cost.months} months, about ${money('USD', cost.annualised_usd, 0)} a year`))),
 
-      h('section.section', null, h('h2', null, `Money in and out by currency, ${monthName(flows.months[0])} to ${monthName(flows.months[flows.months.length - 1])}`),
-        h('p.take', null, 'Yen and Australian dollars arrive, while dong, Singapore dollars and US dollars leave. Amounts are in each row’s own currency.'),
-        h('div.flowgrid', null, head, rows, totals),
+      h('section.section', null, h('h2', null, 'Money in and out, by currency'),
+        h('div.card.flowgrid', null, head, rows, totals),
         h('div.legend', null,
-          h('span', null, h('i.in'), 'Contracted or invoiced in'), h('span', null, h('i.held'), 'Held until its condition is met'),
-          h('span', null, h('i.renew'), 'After a contract end date, unsigned'), h('span', null, h('i.out'), 'Scheduled out')),
-        h('p.small', null, flows.basis_note, overdue ? ` ${overdue} is overdue and is not placed in any month.` : '')),
+          h('span', null, h('i.in'), 'In'), h('span', null, h('i.held'), 'Held until its condition is met'),
+          h('span', null, h('i.renew'), 'Unsigned renewal'), h('span', null, h('i.out'), 'Out')),
+        h('p.small', null, flows.basis_note, overdue ? ` ${overdue} is overdue and sits in no month.` : '')),
 
-      h('section.section', null, h('h2', null, 'What the current bank route cost, April to September'),
-        h('p.take', null, 'Receipts are converted to Singapore dollars on arrival, then converted again to pay suppliers in the currencies that came in.'),
+      h('section.section', null, h('h2', null, 'What the bank route cost, April to September'),
+        h('p.take', null, 'Receipts convert to Singapore dollars on arrival, then convert back to pay suppliers.'),
         h('div.panel.pad0', null, table(
           ['Where it goes', { label: 'Amount', r: true }, { label: 'USD', r: true }, 'Source'],
           cost.lines.map((line) => [[line.label, h('span.sub', null, line.detail)], line.native, num(line.usd, 2), citeEl(line.cite)]),
@@ -1127,7 +1172,7 @@
           citeEl(cost.anomalies[0].cite)) : null),
 
       h('section.section', null, h('div.pair', null,
-        h('div', null, h('h2.h2', null, 'Contracts ending inside 90 days'),
+        h('div', null, h('h2.h2', null, 'Contracts ending within 90 days'),
           h('div.panel.pad0', null, table(['Customer', 'Ends', { label: 'Annual value', r: true }, 'Source'],
             board.renewals.map((r) => [[r.customer, h('span.sub', null, r.status)], dmy(r.renewal), money(r.currency, r.acv), citeEl(r.cite)])))),
         h('div', null, h('h2.h2', null, 'Company'),
@@ -1145,7 +1190,8 @@
     const status = (sb && sb.status) || d.meta.awx;
     const reads = (sb && sb.reads) || {};
     const who = reads.whoami && reads.whoami.ok ? reads.whoami.data : null;
-    const modeWord = { live: 'Live: reading and writing the sandbox', cached: 'Cached: showing the last live snapshot', offline: 'Offline rehearsal: nothing is sent' }[status.mode] || status.mode;
+    const modeWord = { live: 'Live', cached: 'Last live snapshot', offline: 'Offline rehearsal, nothing is sent' }[status.mode] || status.mode;
+    const modeTone = { live: 'live', cached: 'cached' }[status.mode] || 'offline';
     const list = (read) => (read && read.ok ? (Array.isArray(read.data) ? read.data : ((read.data && read.data.items) || [])) : []);
 
     // The sandbox keeps every closed card and voided invoice. They stay in the JSON and out of the table.
@@ -1181,27 +1227,26 @@
       h('h3.h3', null, app.name),
       stateEl(app.running ? 'ready' : 'offline', app.running ? 'Running' : 'Not running'),
       h('p', null, app.what),
-      app.lines.map((line) => h('p.small', null, line)),
       app.running ? h('a.btn.small', { href: app.url, target: '_blank', rel: 'noopener' }, 'Open in a new tab')
         : h('p.small', null, 'Start it with ', h('span.mono', null, '.\\Start-MuniaControl.ps1 -AddOns')));
 
     return h('div.view', null,
       h('div.view-head', null,
         h('div', null, h('h1', null, 'Airwallex sandbox'),
-          h('p', null, 'Read from, and written to, the Singapore sandbox through the Airwallex CLI. Nothing on this page is Munia’s money.')),
+          h('p', null, 'Singapore sandbox, through the Airwallex CLI. None of it is Munia’s money.')),
         h('button.btn.small', { disabled: S.sandboxBusy || status.offline, onclick: () => loadSandbox(true) }, S.sandboxBusy ? h('span.spin') : null, S.sandboxBusy ? 'Reading' : 'Read again')),
       h('div.grid2', null,
         h('div.panel', null, h('h3.h3', null, 'Connection'), h('dl.kv.conn', null,
-          kv('Mode', modeWord), kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
+          kv('Mode', stateEl(modeTone, modeWord)), kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
           kv('Last live call', stamp(status.last_live)), kv('Snapshot saved', stamp(status.snapshot_at)), kv('Last error', status.error))),
         h('div.panel.cardlist', null, h('h3', null, 'Created in this run', h('span', null, String(made.length))),
           made.length ? h('div.tablewrap', null, table(['Kind', 'Airwallex ID', 'Created'],
             made.map((o) => [o.kind, mono(o.awx_id), h('span.nowrap', null, stamp(o.created_at))])))
-            : h('p.small', null, 'Nothing yet. Stage an invoice or issue a card and it is listed here with its Airwallex ID.'),
+            : h('p.small', null, 'Nothing yet. A staged invoice or an issued card lands here with its Airwallex ID.'),
           kept ? h('p.small', null, `Reused from earlier runs: ${kept}.`) : null)),
 
-      h('section.section', null, h('h2', null, 'Sandbox test balances'),
-        h('p.take', null, 'Test funds that came with the sandbox. They are kept apart from Munia’s flows and are never used in a forecast.'),
+      h('section.section', null, h('h2', null, 'Test balances'),
+        h('p.take', null, 'Test funds that came with the sandbox. Never used in a forecast.'),
         !sb ? h('p.small', null, S.sandboxBusy ? 'Reading the sandbox.' : 'Not read yet.')
           : h('div.panel.pad0', null, funded.length
             ? table(['Currency', { label: 'Available', r: true }, { label: 'Pending', r: true }, { label: 'Total', r: true }],
@@ -1226,24 +1271,23 @@
           }))),
 
       sb && sb.side_apps && sb.side_apps.length ? h('section.section', null, h('h2', null, 'Add-ons'),
-        h('p.take', null, 'Two earlier builds that run beside this one, each in its own tab. This page reads their status and sends them nothing.'),
         h('div.grid2', null, sb.side_apps.map(sideApp))) : null,
 
       h('section.section', null, h('h2', null, 'CLI calls from this app'),
-        h('p.take', null, 'Every write and dry run, newest first. Card numbers, security codes and expiry dates are withheld before a result leaves the adapter.'),
+        h('p.take', null, 'Every write and dry run, newest first. Card numbers, security codes and expiry dates are withheld.'),
         calls.length ? h('div.panel.pad0.calls', null, h('div.tablewrap', null, table(['Time', 'Command', 'Mode', { label: 'Took', r: true }, ''],
           calls.slice(0, 40).map((call) => [stamp(call.at), mono(call.command), call.ok ? call.mode : 'failed', seconds(call.ms),
             h('button.cite', { onclick: () => openJson(call.command, call.request_id ? `request_id ${call.request_id}` : call.mode, { sent: call.payload, returned: call.response }) }, 'JSON')]))))
           : h('p.small', null, 'No calls yet in this run.')),
 
       h('section.section', null, h('h2', null, 'How this build works'),
-        h('ul.how', null,
-          h('li', null, 'Every figure is calculated in code from the data pack and carries the row or page it came from. No model produces a number.'),
-          h('li', null, 'The channel agent matches each message to an intent by rule in this build, so the same question always gets the same answer.'),
-          h('li', null, 'The role switcher stands in for single sign-on. Roles are checked on the server for every action, and every refusal is written to the audit log.'),
-          h('li', null, 'Writes go to the sandbox in three steps: preview with a real dry run, confirm, then a receipt with the Airwallex ID and the request ID.'),
-          h('li', null, 'Payouts and currency conversion are refused for every role. A person does those in the Airwallex Dashboard. A rate lock is refused too: it is not available through AgentOS or on the Dashboard.'),
-          h('li', null, 'If Docker or the network drops, reads fall back to the last live snapshot and say so. Writes are never replayed or invented.'))));
+        h('div.panel', null, h('dl.how', null,
+          h('dt', null, 'Figures'), h('dd', null, 'Calculated in code from the data pack, each with its row or page. No model produces a number.'),
+          h('dt', null, 'Channel agent'), h('dd', null, 'Matched by rule in this build, so the same question gets the same answer.'),
+          h('dt', null, 'Roles'), h('dd', null, 'Checked on the server for every action. The switcher stands in for single sign-on.'),
+          h('dt', null, 'Writes'), h('dd', null, 'Preview with a real dry run, confirm, then a receipt with the Airwallex ID and request ID.'),
+          h('dt', null, 'Money movement'), h('dd', null, 'Payouts, conversion and rate locks are refused for every role. A person uses the Airwallex Dashboard.'),
+          h('dt', null, 'Offline'), h('dd', null, 'Reads fall back to the last live snapshot and say so. Writes are never replayed or invented.')))));
   }
 
   // ---------------------------------------------------------------- audit
@@ -1263,10 +1307,10 @@
     return h('div.view.audit', null,
       h('div.view-head', null,
         h('div', null, h('h1', null, 'Audit log'),
-          h('p', null, 'Every approval and every refusal, with the rule and the source behind it. The table is append-only: the database rejects updates and deletes, and a reset keeps it.')),
+          h('p', null, 'Append-only. The database rejects edits and deletes, and a reset keeps every row.')),
         h('div.seg', { role: 'group', 'aria-label': 'Filter' }, filters.map(([key, text]) => h('button', {
           'aria-pressed': String(S.auditFilter === key), onclick: () => { S.auditFilter = key; renderWork(); } }, text)))),
-      rows.length ? h('div.ticks', null, ticks(), h('div.tablewrap.padded', null, table(
+      rows.length ? h('div.panel', null, h('div.tablewrap', null, table(
         ['#', 'Time', 'Actor', 'Action', 'Decision and receipt', 'Rule and source'],
         rows.map((row) => {
           const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
@@ -1290,39 +1334,43 @@
 
   function slides() {
     const d = S.data;
+    // The figure scales to its own length, so AUD 190,000 and VND 860,000,000 both fill the same space.
+    const big = (value) => h('div.big', { css: { '--len': String(Math.max(4, String(value).replace(/^[A-Z]{3} /, '').length)) } }, figure(value));
     const cover = () => h('div.slide.cover', null,
-      h('div.idx', null, `Munia Labs, data pack extract of ${dmy(d.meta.as_of)}`),
-      h('h1', null, 'Seven traps in the data, and the control for each'),
+      h('h1', null, h('span.hero-n', null, d.findings.length), h('span', null, 'traps in Munia’s finance data')),
       h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(f.n) },
-        h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, f.title), h('span.v', null, f.figure.value)))));
+        h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, f.title), h('span.v', null, figure(f.figure.value))))));
     const finding = (f) => () => h('div.slide', null,
-      h('div.top3', null,
-        h('div', null, h('div.idx', null, `Trap ${f.n} of ${d.findings.length}`), h('h1', null, f.title), h('div.subj', null, f.subject)),
-        h('div.bigfig', null, h('b', null, f.figure.value), h('span', null, f.figure.note))),
-      h('div.cols3', null,
-        h('div', null, h('h3', null, 'What the data shows'), h('ul', null, f.evidence.slice(0, 3).map((e) => h('li', null, e.text)))),
+      h('div.lead', null, h('h1', null, f.title), big(f.figure.value)),
+      h('div.says', null,
         h('div', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
-        h('div.cfo', null, h('h3', null, 'Control for the CFO'), h('p', null, f.cfo))),
-      h('div.statebar', null, stateEl(f.state.tone, f.state.word),
+        h('div', null, h('h3', null, 'For the CFO'), h('p', null, f.cfo))),
+      h('div.under', null, stateEl(f.state.tone, f.state.word),
         h('button.btn.primary', { onclick: () => openFinding(f.id) }, 'Show it live')));
-    const close = () => h('div.slide', null,
-      h('div.idx', null, 'What is real in this build'),
-      h('h1', null, 'The agent prepares and checks. People decide.'),
-      h('div.cols3', null,
-        h('div', null, h('h3', null, 'Written to Airwallex'), h('p', null, 'Cards, cardholders, billing customers, products and invoices are created in the Singapore sandbox through the Airwallex CLI. Each receipt carries the Airwallex ID and the request ID.')),
-        h('div', null, h('h3', null, 'Calculated, not generated'), h('p', null, 'Every figure comes from code reading the data pack, with the row or page beside it. Roles are checked on the server and every refusal is logged.')),
-        h('div.cfo', null, h('h3', null, 'Left to a person'), h('p', null, 'Payouts and currency conversion are refused for every role. A person releases money in the Airwallex Dashboard. A rate lock is not available through AgentOS or on the Dashboard.'))),
-      h('div.statebar', null, h('span.state', null, h('span.mk.human'), `${d.audit.length} audit entries so far`),
-        h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
     const why = () => h('div.slide', null,
-      h('div.idx', null, 'Why the agent sits in the channel'),
-      h('h1', null, 'The newest hire works in the room where money gets discussed'),
-      h('div.cols3', null,
-        h('div', null, h('h3', null, 'Where the team already is'), h('p', null, 'This room stands in for Slack, Teams, or the company’s ChatGPT or Claude workspace. AgentOS reaches Airwallex through its CLI and its MCP server, so the same agent can sit in any of them, for everyone in the company.')),
-        h('div', null, h('h3', null, 'Roles, a record, and no memory to trust'), h('p', null, 'Who is asking decides what the agent will do, and that is checked on the server. Every request leaves a row with the rule and the receipt. Each answer is rebuilt from the documents and Airwallex, never from what was said earlier in the chat.')),
-        h('div.cfo', null, h('h3', null, 'Agent prepares, people approve'), h('p', null, 'The agent does the reading, matching and drafting. The CEO, CFO and Ops review together and approve in the thread. One place holds what was asked, what was checked and what was sent.'))),
-      h('div.statebar', null, h('span.state', null, h('span.mk.human'), 'In this build the channel is local. The role checks, audit log and Airwallex calls are real.'),
-        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What is real in this build')));
+      h('h1', null, 'The agent works where money gets discussed'),
+      h('div.chain', null,
+        h('div', null, h('b', null, 'The team'), h('span', null, 'CEO, CFO and Ops ask in the channel they already use.')),
+        h('i'),
+        h('div.dark', null, h('b', null, '#finance-ops'), h('span', null, 'Slack, Teams, ChatGPT or Claude. Local in this build.')),
+        h('i'),
+        h('div', null, h('b', null, 'AgentOS'), h('span', null, 'Checks the role, cites the rule, logs the request.')),
+        h('i'),
+        h('div', null, h('b', null, 'Airwallex'), h('span', null, 'Reached through the CLI and MCP. A person moves the money.'))),
+      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'The role checks, the audit log and the Airwallex calls are real.'),
+        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What is real')));
+    const close = () => {
+      const made = (d.objects || []).filter((o) => o.kind === 'invoice' || o.kind === 'card').length;
+      const refused = d.audit.filter((row) => ['BLOCKED_403', 'HELD_BY_POLICY', 'HARD_GATE_REFUSAL'].includes(row.decision)).length;
+      return h('div.slide', null,
+        h('h1', null, 'The agent prepares and checks. People decide.'),
+        h('div.trio', null,
+          h('div', null, h('b', null, made), h('span', null, 'cards and invoices created in the Airwallex sandbox in this run')),
+          h('div', null, h('b', null, d.audit.length), h('span', null, 'requests in the audit log, each with its rule')),
+          h('div', null, h('b', null, refused), h('span', null, 'of them refused: wrong role, policy hold, or money movement'))),
+        h('div.under', null, h('span.state', null, h('span.mk.human'), 'Payouts and currency conversion are refused for every role.'),
+          h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
+    };
     return [cover, ...d.findings.map(finding), why, close];
   }
 
@@ -1336,14 +1384,14 @@
     S.present = Math.max(0, Math.min(deck.length - 1, S.present));
     const go = (step) => openPresent(S.present + step);
     slot.replaceChildren(h('div.present', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Presentation' },
-      h('header', null, h('b', null, 'Munia finance control center'), h('span', null, 'From the CEO’s seat and the CFO’s'),
+      h('header', null, h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia')),
         h('button.btn.small', { onclick: () => openPresent(null) }, 'Exit')),
       deck[S.present](),
       h('footer', null,
-        h('div.dots', null, deck.map((_, i) => h('i' + (i === S.present ? '.on' : '')))),
-        h('div.right', null, h('span', null, `${S.present + 1} of ${deck.length}`),
-          h('button.btn.small', { disabled: S.present === 0, onclick: () => go(-1) }, 'Back'),
-          h('button.btn.small', { disabled: S.present === deck.length - 1, onclick: () => go(1) }, 'Next')))));
+        h('div.dots', { role: 'img', 'aria-label': `Slide ${S.present + 1} of ${deck.length}` }, deck.map((_, i) => h('i' + (i === S.present ? '.on' : '')))),
+        h('div.right', null,
+          h('button.btn', { disabled: S.present === 0, onclick: () => go(-1) }, 'Back'),
+          h('button.btn.primary', { disabled: S.present === deck.length - 1, onclick: () => go(1) }, 'Next')))));
   }
 
   // ---------------------------------------------------------------- guide
@@ -1495,7 +1543,7 @@
     if (tab && S.tab !== tab) return [`#top [data-cue="tab-${tab}"]`, `Open ${tab[0].toUpperCase()}${tab.slice(1)}`];
     if (step.role && S.role !== step.role) return [`#room [data-cue="role-${step.role}"]`, `Speak as ${S.data.roles[step.role].name}`];
     if (step.open) {
-      if (S.mode !== 'finding') return ['#work [data-cue="mode-finding"]', 'Arrange by finding'];
+      if (S.mode !== 'finding') return ['#work [data-cue="mode-finding"]', 'Arrange by trap'];
       if (!S.open.has(step.open)) return [`#finding-${step.open} > .finding-row`, `Open trap ${Number(step.open.slice(1))}`];
     }
     return step.aim ? step.aim() : null;
@@ -1539,7 +1587,9 @@
       h('div.g-secs', null, sections.map((sec) => {
         const first = STEPS.findIndex((entry) => entry.sec === sec);
         const here = step.sec === sec;
-        return h('button' + (first < G.i && !here ? '.past' : ''), { 'aria-current': here ? 'step' : 'false', onclick: () => guideEnter(first, false) }, sec);
+        // One segment per section, as wide as its share of the run. The name shows on hover.
+        return h('button' + (first < G.i && !here ? '.past' : ''), { 'aria-current': here ? 'step' : 'false', 'aria-label': sec, title: sec,
+          css: { flex: String(STEPS.filter((entry) => entry.sec === sec).length) }, onclick: () => guideEnter(first, false) });
       })),
       h('div.g-main', null,
         h('div.g-n', null, String(G.i + 1).padStart(2, '0'), h('small', null, `/${STEPS.length}`)),

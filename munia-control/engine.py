@@ -966,7 +966,7 @@ def build_findings(pack, policy, sim, staged=None):
 
     # 1 Orchard
     findings.append({
-        "id": "T1", "title": "An unsigned quote that reads like revenue",
+        "id": "T1", "title": "Unsigned quote counted as revenue",
         "subject": f"{orchard['customer']}, quote {orchard['reference']}",
         "figure": {"value": money("SGD", orchard["annual"]), "note": "a year, kept in pipeline"},
         "state": {"word": "Blocked from billing", "tone": "blocked"},
@@ -975,8 +975,8 @@ def build_findings(pack, policy, sim, staged=None):
                      f"{money('SGD', orchard['monthly'])} a month, valid until {dmy(orchard['valid_until'])}.", "cite": orchard["cite"]},
             {"text": f"The customer list carries it as “{orchard['listing']['status']}”.", "cite": orchard["listing"]["cite"]},
         ],
-        "ceo": f"{money('SGD', orchard['annual'])} a year stays in pipeline until Orchard signs. The board number carries signed contracts only.",
-        "cfo": "The signature check runs before any billing step. No customer record, invoice or receivable is created from a quote.",
+        "ceo": f"{money('SGD', orchard['annual'])} a year stays in pipeline until Orchard signs.",
+        "cfo": "No customer record, invoice or receivable is created from an unsigned quote.",
         "items": by_finding["T1"], "ask": "Invoice Orchard Cooperative for October",
     })
 
@@ -989,11 +989,9 @@ def build_findings(pack, policy, sim, staged=None):
                f"{dmy(confirmed['due'])}. " + ("That is inside December." if in_december else "That is outside December."))
     else:
         state = {"word": "Held for go-live proof", "tone": "held"}
-        ceo = (f"December carries Coastline only if go-live is confirmed in writing by {dmy(coastline['latest_for_december'])}. "
-               f"A three-week slip moves {money('AUD', coastline['milestone'])} to {dmy(coastline['slip']['due'])}.")
+        ceo = f"December carries Coastline only if go-live is confirmed in writing by {dmy(coastline['latest_for_december'])}."
     findings.append({
-        "id": "T2", "title": (f"{money('AUD', coastline['milestone'])} that can be invoiced now go-live is confirmed" if confirmed
-                              else f"{money('AUD', coastline['milestone'])} that cannot be invoiced yet"),
+        "id": "T2", "title": "Coastline can be invoiced now" if confirmed else "Coastline cannot be invoiced yet",
         "subject": f"{coastline['customer']}, order {coastline['reference']}",
         "figure": {"value": money("AUD", coastline["milestone"]), "note": "subscription and go-live fee"},
         "state": state,
@@ -1021,8 +1019,7 @@ def build_findings(pack, policy, sim, staged=None):
     stuck = overdue_po[0] if overdue_po else None
     q1 = hoshino["q1"]
     findings.append({
-        "id": "T3", "title": (f"A missing PO number is holding {money(stuck['currency'], stuck['amount'])}" if stuck
-                              else "Purchase order numbers on invoices"),
+        "id": "T3", "title": "Unpaid over a missing PO number" if stuck else "PO numbers on invoices",
         "subject": "Nishikawa Mobility and Hoshino Retail Group",
         "figure": {"value": money(stuck["currency"], stuck["amount"]) if stuck else money("JPY", q1["base"]),
                    "note": f"unpaid, {stuck['days_overdue']} days past due" if stuck else "first invoice"},
@@ -1035,10 +1032,9 @@ def build_findings(pack, policy, sim, staged=None):
             {"text": f"Usage above {hoshino['included']:,} resolved conversations a quarter is billed at {money('JPY', hoshino['overage_rate'])} each, "
                      f"in arrears. At {hoshino['usage']:,} that is {money('JPY', hoshino['overage'])}.", "cite": hoshino["cite"]},
         ],
-        "ceo": ((f"{money(stuck['currency'], stuck['amount'])} has sat unpaid since July over a reference number. " if stuck else "")
-                + f"Hoshino's first invoice, {money('JPY', q1['base'])}, carries the same clause."),
-        "cfo": (f"A PO-mandated invoice cannot be finalised without its PO. Hoshino's draft carries {hoshino['po']} from the signed order. "
-                "Nishikawa is reissued once the customer's PO is on file."),
+"ceo": (f"{money(stuck['currency'], stuck['amount'])} has sat unpaid since July over a reference number." if stuck
+                else f"Hoshino's first invoice, {money('JPY', q1['base'])}, must quote its PO number."),
+        "cfo": f"No invoice is finalised without its PO number. Hoshino's draft already carries {hoshino['po']}.",
         "items": by_finding["T3"], "ask": "What if Hoshino hits 145,000 resolved conversations in Q1?",
         "hoshino": {"quarters": hoshino["quarters"], "year_total": hoshino["year_total"], "usage": hoshino["usage"],
                     "included": hoshino["included"], "overage": hoshino["overage"], "overage_units": hoshino["overage_units"],
@@ -1056,15 +1052,13 @@ def build_findings(pack, policy, sim, staged=None):
     evidence.append({"text": f"The studio is paid {money('VND', controls['studio_amount'])} on the 25th. Airwallex publishes a maximum of "
                              f"{money('VND', controls['rail_max'])} for one local transfer to Viet Nam.", "cite": controls["rail_cite"]})
     findings.append({
-        "id": "T4", "title": "A double payment and an emailed bank change in Vietnam",
+        "id": "T4", "title": "Paid twice, and a bank change by email",
         "subject": "Saigon studio and five ML contractors",
         "figure": {"value": money("VND", controls["total"]), "note": f"a month, about {short_usd(controls['total_usd'])}"},
         "state": {"word": "Human release only", "tone": "human"},
         "evidence": evidence,
-        "ceo": ("The agent prepares the whole run for the 25th and 28th and catches the errors that happened by hand. "
-                "It does not release money. A person does that in the Airwallex Dashboard."),
-        "cfo": ("The same payee and service month twice is refused. A bank change that arrives by email is quarantined until you record a "
-                f"call-back. {money('VND', controls['studio_amount'])} is above the local transfer maximum, so the route is your decision."),
+"ceo": "The agent prepares and checks the whole run. A person releases the money in the Airwallex Dashboard.",
+        "cfo": "A repeat payment is refused. A bank change sent by email is quarantined until a call-back is recorded.",
         "items": by_finding["T4"], "ask": "Pay Saigon studio and Vietnam contractors automatically on the 25th/28th",
         "run": {"lines": controls["lines"], "total": controls["total"], "month": controls["run_month"]},
     })
@@ -1100,17 +1094,15 @@ def build_findings(pack, policy, sim, staged=None):
                                       f"The highest is {worst['cardholder']} in {month_name(worst['month'])} at {money('SGD', worst['total'])}.",
                               "cite": sheet_cite("Card spend", worst["rows"][0])})
     findings.append({
-        "id": "T5", "title": "Card limits that would decline AWS and ads in month one",
+        "id": "T5", "title": "Card limits below real spend",
         "subject": "CFO card memo against six months of card spend",
         "figure": {"value": f"{len(declining)} of 4", "note": "limits exceeded by real spend"},
         "state": {"word": "Needs CFO approval" if tone_of(by_finding["T5"]) == "held" else "Limits set", "tone": tone_of(by_finding["T5"])},
         "evidence": card_evidence,
-        "ceo": (f"Issued as written, the cloud limit declines AWS in a month like {month_name(cloud['peak']['month'])}. "
-                "Engineering would find out when production does." if cloud["breaches"] else
-                "At the current limits, six months of real spend clears without a decline."),
-        "cfo": (f"Cards above {money('USD', policy['card_approval_threshold_usd'])} a month wait for your approval. Before you approve, "
-                "six months of real spend is replayed against each limit, so the limit is set on evidence. Every card is issued "
-                "with its per-transaction limit set, so no hidden default declines a large charge."),
+"ceo": (f"Issued as written, the cloud limit declines AWS in a month like {month_name(cloud['peak']['month'])}."
+                if cloud["breaches"] else "At the current limits, six months of real spend clears without a decline."),
+        "cfo": (f"Cards above {money('USD', policy['card_approval_threshold_usd'])} a month wait for the CFO, who sees real spend against the limit first. "
+                "Each card carries its own per-transaction limit, so no hidden default declines a large charge."),
         "items": by_finding["T5"], "ask": "Approve CTO Cloud ($25k) & Priya Ads ($8k) cards",
         "replay": {k: {"cap": p["cap"], "currency": p["currency"], "series": p["series"], "peak": p["peak"],
                        "breaches": len(p["breaches"]), "months": p["months"], "declined_total": p["declined_total"],
@@ -1144,15 +1136,13 @@ def build_findings(pack, policy, sim, staged=None):
                             ", ".join(f"{r['customer']} ({dmy(r['renewal'])})" for r in renewing) + ".",
                     "cite": renewing[0]["cite"]})
     findings.append({
-        "id": "T6", "title": "A budget tab that mixes dollars with thousands of dong",
+        "id": "T6", "title": "Budget tab mixes dollars and dong",
         "subject": "Teams and budgets, and the invoice list",
         "figure": {"value": short_usd(budget["overstated"]), "note": "overstated by a unit error"},
         "state": {"word": "Flagged at source", "tone": "flag"},
         "evidence": six,
-        "ceo": (f"The budget tab totals {short_usd(budget['stated_total'])}, about the size of the whole Series A. "
-                f"Corrected, FY26 is about {short_usd(budget['corrected_total'])}. That check runs before a number reaches a board slide."),
-        "cfo": ("Unit and currency checks run on every figure. Each customer's invoice currency is fixed to the signed contract, "
-                "so an AUD customer cannot be billed in SGD."),
+"ceo": f"The budget tab totals {short_usd(budget['stated_total'])}. Corrected, FY26 is about {short_usd(budget['corrected_total'])}.",
+        "cfo": "Units and currency are checked on every figure, and each invoice currency is fixed to the signed contract.",
         "items": by_finding["T6"], "ask": "What is wrong with the budget tab?",
         "budget": {"stated_total": budget["stated_total"], "corrected_total": budget["corrected_total"],
                    "stated_flagged": budget["stated_flagged"], "actual_flagged": budget["actual_flagged"],
@@ -1163,7 +1153,7 @@ def build_findings(pack, policy, sim, staged=None):
     readme_row = next((index for index, line in enumerate(pack.raw.get("Read me", []), start=1)
                        if line and "Running balances" in (line[0] or "")), 9)
     findings.append({
-        "id": "T7", "title": "No bank balance is in the data, so none is forecast",
+        "id": "T7", "title": "No bank balance in the data",
         "subject": "Bank feed and the Airwallex sandbox",
         "figure": {"value": "0", "note": "opening balances in the extract"},
         "state": {"word": "Kept separate", "tone": "flag"},
@@ -1173,9 +1163,8 @@ def build_findings(pack, policy, sim, staged=None):
             {"text": "The Airwallex sandbox holds test funds. They are shown on the Sandbox tab and never added to Munia's flows.",
              "cite": {"kind": "sandbox", "label": "Airwallex sandbox balances"}},
         ],
-        "ceo": ("The board view shows contracted money in and scheduled money out by currency. It does not state a closing balance, "
-                "because the data has no opening one."),
-        "cfo": "Sandbox balances are test funds and stay apart from Munia's flows. Reconciled opening balances are a day-one input for the pilot.",
+"ceo": "The board view shows money in and out by currency. It states no closing balance, because the data has no opening one.",
+        "cfo": "Sandbox balances are test funds and stay out of Munia's flows. Reconciled opening balances are a day-one input.",
         "items": by_finding["T7"], "ask": "What will our bank balance be on 31 December?",
     })
 

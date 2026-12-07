@@ -1546,6 +1546,15 @@
   }
 
   // -------------------------------------------------------------- present
+  // Deck layout: nine pitch slides, then one detail slide per trap. Next and Back stay inside whichever part is open.
+  const DECK = { traps: 2, real: 4, main: 9 };
+  function presentStep(step) {
+    const count = DECK.main + S.data.findings.length;
+    const lo = S.present < DECK.main ? 0 : DECK.main;
+    const hi = S.present < DECK.main ? DECK.main - 1 : count - 1;
+    openPresent(Math.max(lo, Math.min(hi, S.present + step)));
+  }
+
   function openPresent(index) {
     S.present = index;
     renderPresent();
@@ -1555,43 +1564,96 @@
     const d = S.data;
     // The figure scales to its own length, so AUD 190,000 and VND 860,000,000 both fill the same space.
     const big = (value) => h('div.big', { css: { '--len': String(Math.max(4, String(value).replace(/^[A-Z]{3} /, '').length)) } }, figure(value));
+    const trap = (id) => d.findings.find((f) => f.id === id);
+    const amount = (id) => (trap(id) ? trap(id).figure.value : '');
+    const row = (n, title, line, when) => h('div', null, h('span.n', null, n), h('span', null, title, h('small', null, line)), h('span.v', null, when));
+    const pair = (label, line) => h('div', null, h('span.deck-k', null, label), h('span', null, line));
+
+    const opening = () => h('div.slide', null,
+      h('h1', null, 'Run like a much larger company'),
+      h('div.trio.deck-facts', null,
+        h('div', null, h('b', null, '52'), h('span', null, 'people in one Singapore entity')),
+        h('div', null, h('b', null, '5'), h('span', null, 'currencies: SGD, USD, JPY, AUD and VND')),
+        h('div', null, h('b', null, '6'), h('span', null, 'weeks until the board meets'))));
+    const vision = () => h('div.slide', null,
+      h('h1.deck-wide', null, 'In two years, a new market adds rules, not people'),
+      h('div.chain', null,
+        h('div.dark', null, h('b', null, 'The first four weeks'), h('span', null, 'Contracts, cards and payee checks run through the agent. People approve.')),
+        h('i'),
+        h('div', null, h('b', null, 'In six months'), h('span', null, 'A go-live or a usage count in Munia’s own product prepares the invoice.')),
+        h('i'),
+        h('div', null, h('b', null, 'In two years'), h('span', null, 'Each team sees what it spent, what is left and who approves an exception.'))),
+      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'For the board: every amount has a source, an owner and an approver.')));
     const cover = () => h('div.slide.cover', null,
       h('h1', null, h('span.hero-n', null, d.findings.length), h('span', null, 'traps in Munia’s finance data')),
-      h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(f.n) },
+      h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(DECK.main + f.n - 1) },
         h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, f.title), h('span.v', null, figure(f.figure.value))))));
-    const finding = (f) => () => h('div.slide', null,
-      h('div.lead', null, h('h1', null, f.title), big(f.figure.value)),
-      h('div.says', null,
-        h('div', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
-        h('div', null, h('h3', null, 'For the CFO'), h('p', null, f.cfo))),
-      h('div.under', null, stateEl(f.state.tone, f.state.word),
-        h('button.btn.primary', { onclick: () => openFinding(f.id) }, 'Show it live')));
-    const why = () => h('div.slide', null,
+    const agent = () => h('div.slide', null,
       h('h1', null, 'The agent works where money gets discussed'),
       h('div.chain', null,
         h('div', null, h('b', null, 'The team'), h('span', null, 'CEO, CFO and Ops ask in the channel they already use.')),
         h('i'),
         h('div.dark', null, h('b', null, '#finance-ops'), h('span', null, 'Slack, Teams, ChatGPT or Claude. Local in this build.')),
         h('i'),
-        h('div', null, h('b', null, 'AgentOS'), h('span', null, 'Checks the role, cites the rule, logs the request.')),
+        h('div', null, h('b', null, 'Rules and record'), h('span', null, 'Checks the role, cites the rule, logs the request.')),
         h('i'),
-        h('div', null, h('b', null, 'Airwallex'), h('span', null, 'Reached through the CLI and MCP. A person moves the money.'))),
-      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'The role checks, the audit log and the Airwallex calls are real.'),
-        h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What this run did')));
-    const close = () => {
+        h('div', null, h('b', null, 'Airwallex'), h('span', null, 'AgentOS skills through the CLI, in the sandbox. A person moves the money.'))),
+      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'It reads the signed orders and the finance extract, and writes to Airwallex and an audit log.'),
+        h('button.btn.primary', { onclick: () => startGuide(0) }, 'Run it live')));
+    const real = () => {
       const made = (d.objects || []).filter((o) => o.kind === 'invoice' || o.kind === 'card').length;
       const run = thisRun();
-      const refused = run.filter((row) => REFUSALS.includes(row.decision)).length;
+      const refused = run.filter((entry) => REFUSALS.includes(entry.decision)).length;
       return h('div.slide', null,
         h('h1', null, 'The agent prepares and checks. People decide.'),
         h('div.trio', null,
           h('div', null, h('b', null, made), h('span', null, 'cards and invoices created in the Airwallex sandbox in this run')),
           h('div', null, h('b', null, run.length), h('span', null, 'requests in this run, each logged with its rule')),
           h('div', null, h('b', null, refused), h('span', null, 'of them refused: wrong role, policy hold, or money movement'))),
-        h('div.under', null, h('span.state', null, h('span.mk.human'), 'Payouts and currency conversion are refused for every role.'),
+        h('div.under', null, h('span.state', null, h('span.mk.human'), 'Staged here: the channel, the role switch and the go-live confirmation.'),
           h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
     };
-    return [cover, ...d.findings.map(finding), why, close];
+    const order = () => h('div.slide', null,
+      h('h1', null, 'Money in first. Money out last.'),
+      h('div.deck-rows', null,
+        row('01', 'Contract to billing', `Cash waiting on paperwork: ${amount('T2')} and ${amount('T3')}.`, 'Weeks 1 to 2'),
+        row('02', 'Card provisioning', 'Limits set from six months of real spend, then enforced by Airwallex.', 'Week 2'),
+        row('03', 'Payee checks and pay-run preparation', 'Runs beside DBS and Wise. A person releases every payment.', 'Weeks 3 to 4'),
+        row('04', 'Cash view for the board', 'Starts once opening balances are reconciled.', 'After the pilot')));
+    const pilot = () => h('div.slide', null,
+      h('h1.deck-wide', null, 'Four weeks, finished before the board meets'),
+      h('div.deck-rows.pairs', null,
+        pair('Scope', 'Two signed contracts, the unsigned quote, two card programmes and one Vietnam pay cycle in shadow.'),
+        pair('Success', 'Every invoice matches its signed order, every money event has a named approver, and no payment is proposed twice.'),
+        pair('Going live', 'The CFO signs off the shadow run, opening balances are reconciled, and roles come from single sign-on.')));
+    const payout = () => {
+      const f = trap('T4');
+      return h('div.slide', null,
+        h('div.lead', null, h('h1', null, 'The agent prepares the pay run. A person releases it.'), f ? big(f.figure.value) : null),
+        h('div.says', null,
+          h('div', null, h('h3', null, 'Automated'), h('p', null, 'The duplicate check, the hold on a bank change sent by email, and the payee check.')),
+          h('div', null, h('h3', null, 'Stays with a person'), h('p', null, 'Release in the Airwallex Dashboard. AgentOS cannot execute a payout for any role.'))),
+        h('div.under', null, h('span.state', null, h('span.mk.human'), f ? `Vietnam: ${f.figure.value} ${f.figure.note}.` : 'Human release only'),
+          h('button.btn.primary', { onclick: () => openFinding('T4') }, 'Show it live')));
+    };
+    const next = () => h('div.slide', null,
+      h('h1.deck-wide', null, 'One hour this week with your CFO and Ops lead'),
+      h('div.deck-rows.pairs', null,
+        pair('This week', 'A sandbox session. The CFO runs the Coastline hold and one card approval first-hand.'),
+        pair('Also there', 'The Ops lead who confirms go-lives, and the CTO for single sign-on.'),
+        pair('In six weeks', `Review the pilot at the board meeting. If it passes, ${amount('T2')} from Coastline is the first live collection.`),
+        pair('After that', 'With your permission, a session for two CFOs from your lead investor’s portfolio.')));
+    const finding = (f) => () => h('div.slide', null,
+      h('div.lead', null, h('h1', null, f.title), big(f.figure.value)),
+      h('div.says', null,
+        h('div', null, h('h3', null, 'For the CEO'), h('p', null, f.ceo)),
+        h('div', null, h('h3', null, 'For the CFO'), h('p', null, f.cfo))),
+      h('div.under', null, stateEl(f.state.tone, f.state.word),
+        h('span.deck-acts', null,
+          h('button.btn', { onclick: () => openPresent(DECK.traps) }, 'All seven'),
+          h('button.btn.primary', { onclick: () => openFinding(f.id) }, 'Show it live'))));
+    // Nine pitch slides in DECK order, then one detail slide per trap.
+    return [opening, vision, cover, agent, real, order, pilot, payout, next, ...d.findings.map(finding)];
   }
 
   function renderPresent() {
@@ -1602,16 +1664,17 @@
     }
     const deck = slides();
     S.present = Math.max(0, Math.min(deck.length - 1, S.present));
-    const go = (step) => openPresent(S.present + step);
+    const lo = S.present < DECK.main ? 0 : DECK.main;
+    const hi = S.present < DECK.main ? DECK.main - 1 : deck.length - 1;
     slot.replaceChildren(h('div.present', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Presentation' },
       h('header', null, h('div.brand', null, h('img', { src: '/static/mark.svg', alt: '' }), h('b', null, 'Munia')),
         h('button.btn.small', { onclick: () => openPresent(null) }, 'Exit')),
       deck[S.present](),
       h('footer', null,
-        h('div.dots', { role: 'img', 'aria-label': `Slide ${S.present + 1} of ${deck.length}` }, deck.map((_, i) => h('i' + (i === S.present ? '.on' : '')))),
+        h('div.dots', { role: 'img', 'aria-label': `Slide ${S.present - lo + 1} of ${hi - lo + 1}` }, deck.slice(lo, hi + 1).map((_, i) => h('i' + (lo + i === S.present ? '.on' : '')))),
         h('div.right', null,
-          h('button.btn', { disabled: S.present === 0, onclick: () => go(-1) }, 'Back'),
-          h('button.btn.primary', { disabled: S.present === deck.length - 1, onclick: () => go(1) }, 'Next')))));
+          h('button.btn', { disabled: S.present === lo, onclick: () => presentStep(-1) }, 'Back'),
+          h('button.btn.primary', { disabled: S.present === hi, onclick: () => presentStep(1) }, 'Next')))));
   }
 
   // ---------------------------------------------------------------- guide
@@ -1761,9 +1824,9 @@
         cached: 'The sandbox is not reachable right now, so this is the last live read, with its time.' }[S.data.meta.awx.mode]
         || 'This is a rehearsal, so nothing was sent. The records are the last live read, with its time.') },
 
-    { sec: 'Close', title: 'Close on why the agent sits in the channel',
-      say: 'The agent works in the room where the team already talks. People approve on the spot, and one record holds it all.',
-      next: 'Open the closing slide', finish: () => openPresent(S.data.findings.length + 1) },
+    { sec: 'Close', title: 'Close on what was real',
+      say: 'What ran for real, what was staged, and what stays with a person.',
+      next: 'Back to the slides', finish: () => openPresent(DECK.real) },
   ];
 
   // What the cue should point at right now: first whatever stands between the presenter and the step.
@@ -1995,8 +2058,8 @@
       return;
     }
     if (S.present === null || S.sheet || S.drawer) return;
-    if (['ArrowRight', 'PageDown'].includes(event.key)) { event.preventDefault(); openPresent(S.present + 1); }
-    if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); openPresent(S.present - 1); }
+    if (['ArrowRight', 'PageDown'].includes(event.key)) { event.preventDefault(); presentStep(1); }
+    if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); presentStep(-1); }
   });
   document.addEventListener('mousedown', (event) => {
     if (!S.drawer) return;

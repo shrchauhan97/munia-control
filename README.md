@@ -40,7 +40,7 @@ The agent in the channel is rule-based. A message is matched to an intent, the f
 
 ### Guide, slides and reset
 
-**Guide** starts a 26-step walkthrough. It points at the next control and moves on when the step is done. The order is reset, trap 2, trap 5, trap 4, trap 3, trap 1, trap 6, the board view for trap 7, the audit log, the sandbox and a closing slide. The steps for trap 6, the board view, the audit log and the sandbox have nothing to click and wait for **Next**. **Present** opens ten slides built from the same data. A link can open a given view: `#tab=board`, `#role=cfo`, `#open=T2,T5`, `#mode=lane`, `#present=3` or `#guide=1`.
+**Guide** starts a 26-step walkthrough. It points at the next control and moves on when the step is done. The order is reset, trap 2, trap 5, trap 4, trap 3, trap 1, trap 6, the board view for trap 7, the audit log, the sandbox and a closing slide. The steps for trap 6, the board view, the audit log and the sandbox have nothing to click and wait for **Next**. **Present** opens the deck: nine slides for the pitch, then one detail slide for each finding, all built from the same data. A link can open a given view: `#tab=board`, `#role=cfo`, `#open=T2,T5`, `#mode=lane`, `#present=3` or `#guide=1`.
 
 **Reset** starts a new run. It clears the run's messages, staged inputs, limit changes and receipts. In the sandbox it closes the cards the run issued, deletes its draft invoices and voids its finalised ones. The audit log keeps every row.
 

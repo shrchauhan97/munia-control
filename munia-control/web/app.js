@@ -1566,24 +1566,18 @@
     const big = (value) => h('div.big', { css: { '--len': String(Math.max(4, String(value).replace(/^[A-Z]{3} /, '').length)) } }, figure(value));
     const trap = (id) => d.findings.find((f) => f.id === id);
     const amount = (id) => (trap(id) ? trap(id).figure.value : '');
-    const row = (n, title, line, when) => h('div', null, h('span.n', null, n), h('span', null, title, h('small', null, line)), h('span.v', null, when));
+    const row = (title, line, when) => h('div', null, h('span', null, title, h('small', null, line)), h('span.v', null, when));
     const pair = (label, line) => h('div', null, h('span.deck-k', null, label), h('span', null, line));
 
     const opening = () => h('div.slide', null,
-      h('h1', null, 'Run like a much larger company'),
-      h('div.trio.deck-facts', null,
-        h('div', null, h('b', null, '52'), h('span', null, 'people in one Singapore entity')),
-        h('div', null, h('b', null, '5'), h('span', null, 'currencies: SGD, USD, JPY, AUD and VND')),
-        h('div', null, h('b', null, '6'), h('span', null, 'weeks until the board meets'))));
+      h('h1.deck-wide', null, 'How Munia runs finance like a much larger company'),
+      h('p.deck-lede', null, 'The two-year picture, a live run in the Airwallex sandbox, then a four-week pilot.'));
     const vision = () => h('div.slide', null,
-      h('h1.deck-wide', null, 'In two years, a new market adds rules, not people'),
-      h('div.chain', null,
-        h('div.dark', null, h('b', null, 'The first four weeks'), h('span', null, 'Contracts, cards and payee checks run through the agent. People approve.')),
-        h('i'),
-        h('div', null, h('b', null, 'In six months'), h('span', null, 'A go-live or a usage count in Munia’s own product prepares the invoice.')),
-        h('i'),
-        h('div', null, h('b', null, 'In two years'), h('span', null, 'Each team sees what it spent, what is left and who approves an exception.'))),
-      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'For the board: every amount has a source, an owner and an approver.')));
+      h('h1.deck-wide', null, 'Every amount has a source, an owner and an approver'),
+      h('div.deck-rows.pairs', null,
+        pair('First four weeks', 'Contracts, cards and payee checks run through the agent. People approve.'),
+        pair('In six months', 'A go-live or a usage count in Munia’s own product prepares the invoice.'),
+        pair('In two years', 'Each team sees what it spent, what is left and who approves an exception.')));
     const cover = () => h('div.slide.cover', null,
       h('h1', null, h('span.hero-n', null, d.findings.length), h('span', null, 'traps in Munia’s finance data')),
       h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(DECK.main + f.n - 1) },
@@ -1593,33 +1587,33 @@
       h('div.chain', null,
         h('div', null, h('b', null, 'The team'), h('span', null, 'CEO, CFO and Ops ask in the channel they already use.')),
         h('i'),
-        h('div.dark', null, h('b', null, '#finance-ops'), h('span', null, 'Slack, Teams, ChatGPT or Claude. Local in this build.')),
+        h('div.dark', null, h('b', null, '#finance-ops'), h('span', null, 'Slack or Teams in your company. A stand-in today.')),
         h('i'),
         h('div', null, h('b', null, 'Rules and record'), h('span', null, 'Checks the role, cites the rule, logs the request.')),
         h('i'),
-        h('div', null, h('b', null, 'Airwallex'), h('span', null, 'AgentOS skills through the CLI, in the sandbox. A person moves the money.'))),
-      h('div.under', null, h('span.state', null, h('span.mk.ready'), 'It reads the signed orders and the finance extract, and writes to Airwallex and an audit log.'),
+        h('div', null, h('b', null, 'Airwallex'), h('span', null, 'AgentOS skills in the sandbox. A person moves the money.'))),
+      h('div.under', null, h('span.deck-note', null, 'It reads your signed orders and finance extract, and writes to Airwallex and an audit log.'),
         h('button.btn.primary', { onclick: () => startGuide(0) }, 'Run it live')));
     const real = () => {
       const made = (d.objects || []).filter((o) => o.kind === 'invoice' || o.kind === 'card').length;
       const run = thisRun();
       const refused = run.filter((entry) => REFUSALS.includes(entry.decision)).length;
       return h('div.slide', null,
-        h('h1', null, 'The agent prepares and checks. People decide.'),
+        h('h1', null, 'The agent prepares and checks, and people decide'),
         h('div.trio', null,
           h('div', null, h('b', null, made), h('span', null, 'cards and invoices created in the Airwallex sandbox in this run')),
           h('div', null, h('b', null, run.length), h('span', null, 'requests in this run, each logged with its rule')),
           h('div', null, h('b', null, refused), h('span', null, 'of them refused: wrong role, policy hold, or money movement'))),
-        h('div.under', null, h('span.state', null, h('span.mk.human'), 'Staged here: the channel, the role switch and the go-live confirmation.'),
+        h('div.under', null, h('span.deck-note', null, 'Staged today: the channel, the role switch and the go-live confirmation.'),
           h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
     };
     const order = () => h('div.slide', null,
-      h('h1', null, 'Money in first. Money out last.'),
+      h('h1', null, 'Money in first, payouts last'),
       h('div.deck-rows', null,
-        row('01', 'Contract to billing', `Cash waiting on paperwork: ${amount('T2')} and ${amount('T3')}.`, 'Weeks 1 to 2'),
-        row('02', 'Card provisioning', 'Limits set from six months of real spend, then enforced by Airwallex.', 'Week 2'),
-        row('03', 'Payee checks and pay-run preparation', 'Runs beside DBS and Wise. A person releases every payment.', 'Weeks 3 to 4'),
-        row('04', 'Cash view for the board', 'Starts once opening balances are reconciled.', 'After the pilot')));
+        row('Contract to billing', `Cash waiting on paperwork: ${amount('T2')} and ${amount('T3')}.`, 'Weeks 1 to 2'),
+        row('Card provisioning', 'Limits set from six months of real spend, then enforced by Airwallex.', 'Week 2'),
+        row('Payee checks and pay-run preparation', 'Runs beside DBS and Wise. A person releases every payment.', 'Weeks 3 to 4'),
+        row('Cash view for the board', 'Starts once opening balances are reconciled.', 'After the pilot')));
     const pilot = () => h('div.slide', null,
       h('h1.deck-wide', null, 'Four weeks, finished before the board meets'),
       h('div.deck-rows.pairs', null,
@@ -1629,11 +1623,11 @@
     const payout = () => {
       const f = trap('T4');
       return h('div.slide', null,
-        h('div.lead', null, h('h1', null, 'The agent prepares the pay run. A person releases it.'), f ? big(f.figure.value) : null),
+        h('div.lead', null, h('h1', null, 'The agent prepares the pay run and a person releases it'), f ? big(f.figure.value) : null),
         h('div.says', null,
           h('div', null, h('h3', null, 'Automated'), h('p', null, 'The duplicate check, the hold on a bank change sent by email, and the payee check.')),
           h('div', null, h('h3', null, 'Stays with a person'), h('p', null, 'Release in the Airwallex Dashboard. AgentOS cannot execute a payout for any role.'))),
-        h('div.under', null, h('span.state', null, h('span.mk.human'), f ? `Vietnam: ${f.figure.value} ${f.figure.note}.` : 'Human release only'),
+        h('div.under', null, h('span.deck-note', null, f ? `Vietnam is ${f.figure.value} ${f.figure.note}.` : ''),
           h('button.btn.primary', { onclick: () => openFinding('T4') }, 'Show it live')));
     };
     const next = () => h('div.slide', null,

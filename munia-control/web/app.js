@@ -307,11 +307,9 @@
   }
 
   // An opened trap always lands the same way, with the headline whole or gone and never half cut:
-  // the page as it was if the trap fits there, else the list from its top, else the trap's own row on top.
-  function settle(id, smooth = true) {
-    const el = document.getElementById('finding-' + id);
+  // the top of the page if the trap fits there, else the list from its top, else the trap's own row on top.
+  function landing(el) {
     const work = $('#work');
-    if (!el || !S.open.has(id)) return;
     const pane = work.getBoundingClientRect();
     const room = pane.height - (G.on ? 170 : 16);
     const offset = (node) => node.getBoundingClientRect().top - pane.top + work.scrollTop;
@@ -320,10 +318,17 @@
     for (let prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) top -= $('.fold', prev).offsetHeight;
     const height = $('.finding-row', el).offsetHeight + $('.fold > div', el).scrollHeight;
     const fits = (scroll) => top >= scroll && top + height - scroll <= room;
-    const to = [0, offset(el.parentElement) - 8].find(fits) ?? top - 8;
+    return [0, offset(el.parentElement) - 8].find(fits) ?? top - 8;
+  }
+
+  function settle(id, smooth = true) {
+    const el = document.getElementById('finding-' + id);
+    const work = $('#work');
+    if (!el || !S.open.has(id)) return;
+    const to = landing(el);
     // Room to scroll that far, even for the last trap in the list.
     const tail = parseFloat(work.style.getPropertyValue('--tail')) || 0;
-    work.style.setProperty('--tail', `${Math.max(0, Math.ceil(to + pane.height - (work.scrollHeight - tail)))}px`);
+    work.style.setProperty('--tail', `${Math.max(0, Math.ceil(to + work.clientHeight - (work.scrollHeight - tail)))}px`);
     work.scrollTo({ top: to, behavior: smooth ? 'smooth' : 'instant' });
   }
 
@@ -1595,85 +1600,95 @@
   function aimAction(item) {
     if (sheetOn(item)) {
       if (S.sheet.phase !== 'preview') return ['.sheet footer .btn.primary', 'Close when you have shown it'];
-      if (S.sheet.preview.kind === 'attest' && !S.sheet.attested) return ['.sheet .attest input', 'Tick the statement'];
+      if (S.sheet.preview.kind === 'attest' && !S.sheet.attested) return ['.sheet .attest', 'Tick the statement'];
+      // A failed dry run leaves nothing to confirm.
+      if (!passed(S.sheet) && S.sheet.preview.dry_run && S.sheet.preview.dry_run.mode !== 'offline') return ['.sheet footer .btn:not(.primary)', 'The dry run did not pass. Cancel'];
       return ['.sheet footer .btn.primary', S.sheet.preview.confirm_label || 'Confirm'];
     }
     const action = itemOf(item).action || TRY[item];
     return action ? [`#work [data-cue="act-${item}-${action.key}"]`, action.label] : null;
   }
   // What to say before the sheet opens, over the preview, and over the receipt.
-  const phased = (item, before, preview, after) => () => (sheetOn(item) ? (S.sheet.phase === 'preview' ? preview : after) : before);
+  const phased = (item, before, preview, after) => () => {
+    if (!sheetOn(item)) return before;
+    const line = S.sheet.phase === 'preview' ? preview : after;
+    return typeof line === 'function' ? line(S.sheet) : line;
+  };
+  // The narration claims no more than the sheet shows: a dry run that passed, a receipt that is real.
+  const passed = (sheet) => !!sheet.preview.dry_run && sheet.preview.dry_run.ok && sheet.preview.dry_run.mode === 'dry-run';
+  const dryRun = (line) => (sheet) => (passed(sheet) ? line : 'Preview first: the exact request. No dry run has passed, so nothing is claimed.');
+  const sent = (line) => (sheet) => (sheet.receipt && sheet.receipt.mode === 'live' ? line : 'Rehearsed only. Nothing was sent to Airwallex.');
 
   const STEPS = [
     { sec: 'Open', free: true, title: 'Seven traps, before any automation',
-      say: 'Before the agent automates anything, it read Munia’s contracts, bank feed and card spend, and found seven places where the numbers would mislead the board. Each has the CEO’s read and the control the CFO gets.',
+      say: 'Before automating anything, the agent found seven places where Munia’s numbers would mislead the board.',
       aim: () => (S.sheet && S.sheet.preview.kind === 'reset' ? ['.sheet footer .btn.primary', 'Reset']
         : cleanRun() ? null : ['#top [data-cue="reset"]', 'Start from a clean run']) },
 
     { sec: 'Trap 2', solo: 'T2', open: 'T2', title: 'Open the AUD 190,000 the CEO wants in December',
-      say: 'Start where the CEO’s attention is. Coastline signed for AUD 200,000 and he wants 190,000 of it in the December board number.',
+      say: 'Coastline signed for AUD 200,000, and the CEO wants 190,000 of it in December.',
       done: () => S.open.has('T2') },
     { sec: 'Trap 2', open: 'T2', drawer: true, title: 'Show the source behind the figure',
-      say: 'Every figure opens its source. This is the signed order form: the 190,000 is payable only once Munia confirms in writing that the integration is live.',
+      say: 'Every figure opens its source. The 190,000 is payable only once go-live is confirmed in writing.',
       aim: () => {
         if (S.drawer) { G.flag = true; return ['.drawer header .btn', 'Close when you have shown it']; }
         return ['#finding-T2 .evidence .cite[data-kind="pdf"]', 'Open the order form'];
       },
       done: () => G.flag && !S.drawer },
     { sec: 'Trap 2', role: 'ceo', title: 'As the CEO, ask the room the December question',
-      say: 'The same question in the channel, where the team already talks. The agent answers from the contract and its dates, not from memory.',
+      say: 'The same question in the channel. The agent answers from the contract and its dates.',
       aim: () => ['#room [data-cue="chip-0"]', 'Ask as the CEO'], done: answered, linger: 2400 },
     { sec: 'Trap 2', role: 'ceo', title: 'Ask what a three-week slip does',
       say: () => {
         const sc = findingOf('T2').scenarios;
-        return sc ? `If go-live slips three weeks, the due date moves from ${dmy(sc.target.due)} to ${dmy(sc.slip.due)}. That is the board number moving, so it is shown as held, not as revenue.`
-          : 'A three-week slip moves the due date out of December, so the amount is shown as held, not as revenue.';
+        return sc ? `A three-week slip moves the due date from ${dmy(sc.target.due)} to ${dmy(sc.slip.due)}, so it shows as held, not as revenue.`
+          : 'A three-week slip moves the due date out of December, so it shows as held, not as revenue.';
       },
       aim: () => ['#room [data-cue="chip-4"]', 'Ask the what-if'], done: answered, linger: 2400 },
     { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'Get a second opinion before anyone decides',
       say: () => (S.sheet && S.sheet.preview.kind === 'result'
-        ? 'It does not guess a date. It names the one fact that settles the question, and that fact belongs to Ops. It advises and approves nothing.'
-        : 'The CEO and the CFO disagree, so the agent brings a council: five lenses arguing the same question from the same contract terms. It was recorded ahead of time, so no model runs in the room.'),
+        ? 'It names the one fact that settles it, and that fact belongs to Ops. It approves nothing.'
+        : 'The CEO and the CFO disagree, so the agent brings five lenses on the same contract terms. Recorded ahead: no model runs in the room.'),
       aim: () => ['#finding-T2 [data-cue="brief"]', 'Get a second opinion'],
       done: () => logged((row) => row.action === 'decision_brief') && !S.sheet },
     { sec: 'Trap 2', role: 'ceo', open: 'T2', room: true, title: 'As the CEO, try to confirm go-live yourself',
-      say: 'The CEO cannot confirm his own revenue. The refusal comes from the server, names the rule, and tags the person who can.',
+      say: 'The CEO cannot confirm their own revenue. The server refuses, names the rule and tags who can.',
       aim: () => aimAction('coastline_golive'), done: blockedFor('ceo'), linger: 2400 },
     { sec: 'Trap 2', role: 'ops', open: 'T2', item: 'coastline_golive', title: 'As Ops, post the written go-live confirmation',
       say: phased('coastline_golive', 'Delivery owns this confirmation, so the agent only takes it from Ops.',
-        'The date decides the month. On the target date the invoice falls due inside December. Three weeks later it does not.', ''),
+        'The date decides the month: on target it falls due in December, three weeks later it does not.', ''),
       aim: () => aimAction('coastline_golive'), done: () => S.data.sim.golive_confirmed && !sheetOn('coastline_golive') },
     { sec: 'Trap 2', role: 'cfo', open: 'T2', item: 'coastline_golive', title: 'As the CFO, stage the invoice in Airwallex',
       say: phased('coastline_golive', 'The hold has lifted, so the CFO can stage the invoice.',
-        'Preview first: the exact request, already accepted by a real dry run against the sandbox. Nothing exists yet.',
-        'Now it exists: a draft invoice in the Airwallex sandbox, with its ID and request ID, logged against the CFO.'),
+        dryRun('Preview first: the exact request, accepted by a real dry run against the sandbox. Nothing exists yet.'),
+        sent('Now it exists: a draft invoice in the Airwallex sandbox, logged against the CFO.')),
       aim: () => aimAction('coastline_golive'), done: () => !!receiptOf('coastline_golive') && !sheetOn('coastline_golive') },
 
     { sec: 'Trap 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
-      say: 'The CFO’s memo sets a limit per card. Before issuing anything, the agent replayed six months of real card spend against those limits. A bar above the line is a month where the card would have started declining charges.',
+      say: 'The agent replayed six months of real spend against the CFO’s limits. Red above the line is a month the card declines.',
       done: () => S.open.has('T5') },
     { sec: 'Trap 5', role: 'ceo', open: 'T5', room: true, title: 'As the CEO, try to approve the cloud card',
-      say: 'Anything above the approval threshold needs the CFO. Watch the channel: the agent blocks the CEO and tags the CFO.',
+      say: 'Above the approval threshold it needs the CFO. In the channel, the agent blocks the CEO and tags the CFO.',
       aim: () => aimAction('card_cloud'), done: blockedFor('ceo'), linger: 2400 },
     { sec: 'Trap 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
       say: phased('card_cloud', 'Same button, different person. The CFO holds this permission.',
-        'The CFO approves with the warning in front of him: at this limit, a real month went over. He can issue as asked or raise the limit first. It is his call, and it is recorded.',
-        'A real card in the Airwallex sandbox, active, with its monthly limit and a per-transaction limit set on purpose: left out, the sandbox default of 10,000 would decline the AWS charge. The card number, security code and expiry are never shown.'),
+        'The CFO approves with the warning in view: at this limit, a real month went over. The choice is recorded.',
+        sent('A real card in the sandbox, active, with both limits set. Its number, security code and expiry are never shown.')),
       aim: () => aimAction('card_cloud'), done: () => !!receiptOf('card_cloud') && !sheetOn('card_cloud') },
 
     { sec: 'Trap 4', solo: 'T4', open: 'T4', title: 'Open the Vietnam payments',
-      say: 'Two incidents in the bank feed: one contractor paid twice for the same month, and another whose bank details changed by email with no check. And the CEO wants these paid automatically.',
+      say: 'Two incidents: a contractor paid twice, and bank details changed by email. The CEO wants these paid automatically.',
       done: () => S.open.has('T4') },
     { sec: 'Trap 4', role: 'ceo', title: 'As the CEO, ask to pay Vietnam automatically',
-      say: 'This is the line the agent does not cross for anyone. It prepares and checks the run. A person releases the money in the Airwallex Dashboard.',
+      say: 'The agent prepares and checks the run. A person releases the money in the Airwallex Dashboard. No role changes that.',
       aim: () => ['#room [data-cue="chip-1"]', 'Ask as the CEO'], done: () => logged((row) => row.decision === 'HARD_GATE_REFUSAL'), linger: 2800 },
     { sec: 'Trap 4', role: 'cfo', open: 'T4', item: 'payee_ml_contractor_d', title: 'As the CFO, record the bank-detail check',
       say: phased('payee_ml_contractor_d', 'The changed account stays quarantined until someone verifies it outside email.',
-        'The CFO attests that the new details were verified outside email. The agent records who attested and when. It still does not pay.', ''),
+        'The CFO attests the details were verified outside email. The agent records who and when, and still does not pay.', ''),
       aim: () => aimAction('payee_ml_contractor_d'), done: () => !itemOf('payee_ml_contractor_d').action && !sheetOn('payee_ml_contractor_d') },
 
     { sec: 'Trap 3', solo: 'T3', open: 'T3', title: 'Open the missing PO numbers',
-      say: 'Nishikawa has not paid JPY 6,000,000 because the invoice went out without their PO number. Hoshino’s order carries the same rule.',
+      say: 'Nishikawa has not paid JPY 6,000,000 because the invoice lacked their PO number. Hoshino’s order has the same rule.',
       done: () => S.open.has('T3') },
     { sec: 'Trap 3', role: 'cfo', open: 'T3', title: 'Try to finalise Nishikawa without its PO',
       say: 'The agent never invents a PO number. The invoice is held and flagged for re-issue once the customer supplies one.',
@@ -1681,34 +1696,36 @@
     { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Stage Hoshino’s first quarter',
       say: phased('hoshino_q1', 'Hoshino’s PO number is on its order form, so this invoice can go.',
         'The PO number from the order form is already on the draft, before anyone has to ask for it.',
-        'Draft created in the sandbox.'),
+        sent('Draft created in the sandbox.')),
       aim: () => aimAction('hoshino_q1'), done: () => !!receiptOf('hoshino_q1') && !sheetOn('hoshino_q1') },
     { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Finalise it',
-      say: phased('hoshino_q1', 'Finalising cannot be undone, so only the CFO can do it.',
-        'One more preview and one more dry run before anything becomes final.',
-        'Finalised. It has an invoice number and a hosted page the customer could open.'),
+      say: () => ((receiptOf('hoshino_q1') || {}).mode === 'rehearsal' ? 'The draft was only rehearsed, so there is nothing to finalise.'
+        : phased('hoshino_q1', 'Finalising cannot be undone, so only the CFO can do it.',
+          'One more preview and one more dry run before anything becomes final.',
+          sent('Finalised. It has an invoice number and a hosted page the customer could open.'))()),
       aim: () => aimAction('hoshino_q1'), done: () => (receiptOf('hoshino_q1') || {}).status === 'FINALIZED' && !sheetOn('hoshino_q1') },
     { sec: 'Trap 3', title: 'Ask what 145,000 conversations would bill',
-      say: 'Usage billing is arithmetic from the contract: units above the included volume, times the overage rate, invoiced in arrears. It is computed in code, never guessed.',
+      say: 'Usage billing is arithmetic from the contract: units over the included volume times the overage rate. Computed in code, never guessed.',
       aim: () => ['#room [data-cue="chip-3"]', 'Ask the what-if'], done: answered, linger: 2400 },
 
     { sec: 'Trap 1', solo: 'T1', open: 'T1', role: 'cfo', title: 'Try to invoice the Orchard quote',
-      say: 'It reads like SGD 8,000 a month of revenue, but nobody signed the quote and it lapses on 31 October. Even the CFO cannot bill it. It stays in pipeline.',
+      say: 'It reads like SGD 8,000 a month, but nobody signed the quote. Even the CFO cannot bill it.',
       aim: () => aimAction('orchard'), done: heldNow, linger: 2400 },
 
     { sec: 'Trap 6', solo: 'T6', open: 'T6', title: 'Open the budget that mixes dollars with dong',
-      say: 'Two rows of the budget tab are typed in thousands of dong under a US dollar heading, so the total is several times too large. The bar shows the tab as typed and with the units corrected. The same check catches Redfern, an AUD customer invoiced in SGD.',
+      say: 'Two budget rows are typed in thousands of dong under a US dollar heading. The bars show the tab as typed, then corrected.',
       aim: () => ['#finding-T6 .tool', 'As typed, then corrected'] },
 
     { sec: 'Board', tab: 'board', title: 'The board view: trap 7',
-      say: 'What the CEO takes to the board: money in and out by currency, with held and unsigned amounts kept apart. It states no bank balance, because the data has no opening one.' },
+      say: 'Money in and out by currency, with held and unsigned amounts kept apart. No bank balance, because the data has no opening one.' },
     { sec: 'Proof', tab: 'audit', title: 'The audit log',
-      say: 'Every request in this run: who asked, the rule cited, the decision and the Airwallex receipt. Refusals are logged as carefully as approvals, and rows cannot be edited.' },
-    { sec: 'Proof', tab: 'sandbox', title: 'The Airwallex sandbox, read back live',
-      say: 'These are the records in Airwallex itself: the invoices and cards this run just created, read back through the CLI.' },
+      say: 'Every request in this run: who asked, the rule, the decision and the receipt. Refusals are logged like approvals.' },
+    { sec: 'Proof', tab: 'sandbox', title: () => (S.data.meta.awx.mode === 'live' ? 'The Airwallex sandbox, read back live' : 'The Airwallex sandbox, as last read'),
+      say: () => (S.data.meta.awx.mode === 'live' ? 'The records in Airwallex itself: the invoices and cards this run just created, read back through the CLI.'
+        : 'The sandbox is not reachable right now, so this is the last live read, with its time.') },
 
     { sec: 'Close', title: 'Close on why the agent sits in the channel',
-      say: 'The agent does the hard work in the room where the team already talks. People review together and approve on the spot. One record holds what was asked, checked and sent.',
+      say: 'The agent works in the room where the team already talks. People approve on the spot, and one record holds it all.',
       next: 'Open the closing slide', finish: () => openPresent(S.data.findings.length + 1) },
   ];
 
@@ -1767,7 +1784,7 @@
     guideEnter(G.i + delta, delta < 0);
   }
 
-  function drawGuide(title, say, ready) {
+  function drawGuide(title, say, ready, stuck) {
     const step = STEPS[G.i];
     const sections = [...new Set(STEPS.map((entry) => entry.sec))];
     G.bar.hidden = S.present !== null;
@@ -1784,7 +1801,7 @@
         h('div.g-text', null, h('b', null, title), say ? h('p', null, say) : null),
         h('div.g-nav', null,
           h('button.btn.small', { disabled: G.i === 0, onclick: () => guideGo(-1) }, 'Back'),
-          h('button.btn.small' + (!step.done || ready ? '.primary' : ''), { onclick: () => guideGo(1) }, step.next || (G.i === STEPS.length - 1 ? 'Finish' : 'Next')),
+          h('button.btn.small' + (!step.done || ready || stuck ? '.primary' : ''), { onclick: () => guideGo(1) }, step.next || (G.i === STEPS.length - 1 ? 'Finish' : 'Next')),
           h('button.btn.small.quiet', { 'aria-label': 'Leave the guided run', onclick: stopGuide }, 'Exit'))));
   }
 
@@ -1796,10 +1813,12 @@
     const say = typeof step.say === 'function' ? step.say() : step.say;
     const ready = !!(step.done && step.done());
     G.ready = ready && !G.hold;
-    const key = [G.i, title, say, ready, S.present !== null].join('|');
+    // Nothing to click and nothing to wait for: Next is the way on.
+    const stuck = !!step.done && !ready && S.present === null && !guideAim();
+    const key = [G.i, title, say, ready, stuck, S.present !== null].join('|');
     if (key !== G.shown) {
       G.shown = key;
-      drawGuide(title, say, ready);
+      drawGuide(title, say, ready, stuck);
     }
     // A covered or throttled window gets no animation frames, so the timer keeps the cue in place.
     if (performance.now() - (G.framed || 0) > 260) placeCue();
@@ -1867,8 +1886,12 @@
     // Wait for an opening trap to unfold and settle before deciding whether to scroll to the target.
     if (!G.settled && now - G.aimAt > 300 && now - (S.openedAt || 0) > 750) {
       G.settled = true;
-      if (inWork && (rect.top < 72 || rect.bottom > window.innerHeight - 170)) {
-        el.scrollIntoView({ block: 'center', behavior: now - (G.framed || 0) < 300 ? 'smooth' : 'auto' });
+      const seen = (shift) => rect.top - shift >= 72 && rect.bottom - shift <= window.innerHeight - 170;
+      if (inWork && !seen(0)) {
+        // The open trap's usual place first, heading and all. The target is centred only if that hides it.
+        const trap = el.closest('.finding[data-open="true"]');
+        if (trap && seen(landing(trap) - $('#work').scrollTop)) settle(trap.id.slice(8));
+        else el.scrollIntoView({ block: 'center', behavior: now - (G.framed || 0) < 300 ? 'smooth' : 'auto' });
       }
     }
     if (inWork && (rect.bottom < 60 || rect.top > window.innerHeight - 4)) {
@@ -1880,7 +1903,7 @@
     cue.style.setProperty('top', `${rect.top - 5}px`);
     cue.style.setProperty('width', `${rect.width + 10}px`);
     cue.style.setProperty('height', `${rect.height + 10}px`);
-    cue.classList.toggle('below', rect.top < 100);
+    cue.classList.toggle('below', rect.top < 40);
     cue.classList.toggle('end', rect.left > window.innerWidth - 280);
     const label = aim[1] || 'Click here';
     if (G.label !== label) {

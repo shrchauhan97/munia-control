@@ -309,8 +309,9 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .outs .lab { color: var(--ink-soft); font-size: 13px; }
 .outs .val { font-weight: 600; font-size: 17px; letter-spacing: -0.015em; white-space: nowrap; }
 
-.charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px; }
-.chart { min-width: 0; }
+/* The four charts share their rows, so a title that wraps moves every plot together. */
+.charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); column-gap: 26px; }
+.chart { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; }
 .chart header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 14.5px; }
 .chart header b { font-weight: 600; }
 .chart header span { color: var(--ink-soft); font-size: 13px; white-space: nowrap; }
@@ -600,6 +601,9 @@ ul.checks li.warn::before { background: var(--amber); }
 
 /* --------------------------------------------------------------- guide */
 body.guided .work { padding-bottom: calc(200px + var(--tail, 0px)); }
+/* A sheet sits above the Guide bar, never under it. */
+body.guided .scrim { align-items: start; padding-top: 28px; }
+body.guided .sheet { max-height: calc(100vh - 28px - 176px); }
 #work > .view, .room > .msgs, .room > .composer { transition: opacity 260ms var(--out); }
 body.focus-room #work > .view { opacity: 0.32; }
 body.focus-work:not(.room-live) .room > .msgs, body.focus-work:not(.room-live) .room > .composer { opacity: 0.3; }
@@ -624,10 +628,11 @@ body.focus-work:not(.room-live) .room > .msgs, body.focus-work:not(.room-live) .
 .cue { position: fixed; left: 0; top: 0; z-index: 71; pointer-events: none; }
 .cue-box { position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: 14px; animation: cue 1.7s cubic-bezier(0.3, 0, 0.2, 1) infinite; }
 @keyframes cue { 0% { box-shadow: 0 0 0 0 rgba(232, 97, 63, 0.45); } 75%, 100% { box-shadow: 0 0 0 12px rgba(232, 97, 63, 0); } }
-.cue-tag { position: absolute; left: -2px; bottom: calc(100% + 8px); display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 13px 0 10px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 16px rgba(232, 97, 63, 0.32); }
-.cue.below .cue-tag { bottom: auto; top: calc(100% + 8px); }
-.cue.end .cue-tag { left: auto; right: -2px; }
-.cue-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex: none; }
+/* The label rides the ring's own edge, so it never covers the row above or below. */
+.cue-tag { position: absolute; left: 14px; top: 0; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cue.below .cue-tag { top: 100%; }
+.cue.end .cue-tag { left: auto; right: 14px; }
+.cue-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; flex: none; }
 
 /* ------------------------------------------------------------- smaller */
 @media (max-width: 1360px) {
@@ -640,7 +645,7 @@ body.focus-work:not(.room-live) .room > .msgs, body.focus-work:not(.room-live) .
   .item { grid-template-columns: minmax(0, 1fr) auto 150px auto; gap: 14px; }
   .tl-row { grid-template-columns: 112px minmax(0, 1fr) 212px; gap: 12px; }
   .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .charts { gap: 18px; }
+  .charts { column-gap: 18px; }
   .chainrow { grid-template-columns: 132px minmax(0, 1fr); }
   .pair, .grid2 { grid-template-columns: minmax(0, 1fr); }
   .stat { padding: 0 18px; }

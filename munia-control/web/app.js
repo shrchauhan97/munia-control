@@ -99,7 +99,7 @@
     tab: saved.tab || 'findings', mode: saved.mode || 'finding', role: saved.role || 'ceo',
     open: new Set(saved.open || []), strips: {}, draft: {}, dragging: false, renderedTab: null,
     seen: new Set(), queue: [], draining: false, serverTyping: false, lastRole: null, epoch: null, first: true,
-    sheet: null, drawer: null, present: null, auditFilter: 'all', el: {},
+    sheet: null, drawer: null, present: null, auditFilter: 'run', el: {},
     room: false, roomAt: 0, unread: false, more: new Set(),
   };
 
@@ -1390,27 +1390,35 @@
     const status = (sb && sb.status) || d.meta.awx;
     const reads = (sb && sb.reads) || {};
     const who = reads.whoami && reads.whoami.ok ? reads.whoami.data : null;
-    const modeWord = { live: 'Live', cached: 'Last live snapshot', offline: 'Offline rehearsal, nothing is sent' }[status.mode] || status.mode;
-    const modeTone = { live: 'live', cached: 'cached' }[status.mode] || 'offline';
+    const tone = { live: 'live', cached: 'cached' }[status.mode] || 'offline';
+    const headline = { live: 'Airwallex sandbox, read live', cached: `Airwallex sandbox, as last read ${stamp(status.snapshot_at)}` }[status.mode]
+      || 'Offline rehearsal. Nothing is sent to Airwallex.';
     const list = (read) => (read && read.ok ? (Array.isArray(read.data) ? read.data : ((read.data && read.data.items) || [])) : []);
+    const mono = (text) => h('span.mono', null, text || '');
+    const ours = (meta) => (meta && meta.munia_demo === 'control-center' ? h('span.sub', null, 'created by this app') : null);
+    // How fresh the reads are, said once on the card. A row says its own only when it differs.
+    const freshOf = (read) => (!read ? ['offline', S.sandboxBusy ? 'Reading' : 'Not read yet'] : !read.ok ? ['error', 'Unavailable']
+      : read.mode === 'cached' ? ['cached', `As read ${stamp(read.cached_at)}`] : ['live', 'Live']);
+    const all = ['invoices', 'cards', 'customers', 'cardholders', 'products', 'beneficiaries', 'balances'].map((key) => freshOf(reads[key]));
+    const share = (f) => all.filter((other) => other[1] === f[1]).length;
+    const usual = all.reduce((best, f) => (share(f) > share(best) ? f : best));
+    const fresh = (read) => { const f = freshOf(read); return f[1] === usual[1] ? null : stateEl(f[0], f[1]); };
+    const json = (title, read) => h('button.cite', { onclick: () => openJson(title, read.command, read.data) }, 'JSON');
+    const row = (key, title, count, state, body) => foldRow('sandbox', key, 'rec',
+      [h('span.what', null, title), h('span.end', null, state, count === null ? null : h('span.figure', null, count))], body);
 
     // The sandbox keeps every closed card and voided invoice. They stay in the JSON and out of the table.
-    const panel = (title, read, cols, rowOf, retired) => {
+    const records = (key, title, read, cols, rowOf, retired) => {
       const all = list(read);
       const items = (retired ? all.filter((item) => !retired[0](item)) : all.slice())
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       const gone = all.length - items.length;
-      const note = !read ? '' : !read.ok ? 'unavailable' : `${items.length}, ${read.mode === 'cached' ? 'cached ' + stamp(read.cached_at) : 'live'}`;
-      return h('div.panel.cardlist', null,
-        h('h3', null, title, h('span', null, note),
-          read && read.ok ? h('button.btn.small.quiet', { onclick: () => openJson(title, read.command, read.data) }, 'JSON') : null),
-        !read ? h('p.small', null, 'Not read yet.') : !read.ok ? h('p.small', null, read.error)
-          : items.length ? h('div.tablewrap', null, table(cols, items.slice(0, 8).map(rowOf))) : h('p.small', null, 'None.'),
-        items.length > 8 ? h('p.small', null, `${items.length - 8} more in the JSON.`) : null,
-        gone ? h('p.small', null, `${gone} ${retired[1]} from earlier runs, in the JSON.`) : null);
+      const rest = [items.length > 8 ? `${items.length - 8} more in the JSON.` : '', gone ? `${gone} ${retired[1]} from earlier runs, in the JSON.` : ''].filter(Boolean).join(' ');
+      return row(key, title, read && read.ok ? items.length : null, fresh(read), () => (!read ? h('p.small', null, 'Not read yet.')
+        : !read.ok ? h('p.small', null, read.error) : [
+          items.length ? h('div.tablewrap', null, table(cols, items.slice(0, 8).map(rowOf))) : h('p.small', null, 'None.'),
+          h('p.small', null, rest ? rest + ' ' : null, json(title, read))]));
     };
-    const mono = (text) => h('span.mono', null, text || '');
-    const ours = (meta) => (meta && meta.munia_demo === 'control-center' ? h('span.sub', null, 'created by this app') : null);
 
     const balances = list(reads.balances);
     const funded = balances.filter((b) => Number(b.total_amount) || Number(b.available_amount) || Number(b.pending_amount));
@@ -1423,65 +1431,62 @@
     const kept = [count('cardholder', 'cardholder', 'cardholders'), count('billing_customer', 'billing customer', 'billing customers'),
       count('product', 'product', 'products')].filter(Boolean).join(', ');
     const calls = (sb && sb.calls) || [];
-    const sideApp = (app) => h('div.panel.sideapp', null,
-      h('h3.h3', null, app.name),
-      stateEl(app.running ? 'ready' : 'offline', app.running ? 'Running' : 'Not running'),
+    const apps = (sb && sb.side_apps) || [];
+    const sideApp = (app) => h('div.sideapp', null,
+      h('b', null, app.name), stateEl(app.running ? 'ready' : 'offline', app.running ? 'Running' : 'Not running'),
       h('p', null, app.what),
       app.running ? h('a.btn.small', { href: app.url, target: '_blank', rel: 'noopener' }, 'Open in a new tab')
         : h('p.small', null, 'Start it with ', h('span.mono', null, '.\\Start-MuniaControl.ps1 -AddOns')));
 
     return h('div.view', null,
       h('div.view-head', null,
-        h('div', null, h('h1', null, 'Airwallex sandbox'),
+        h('div', null, h('h1', null, h('span.mk.' + tone), h('span', null, headline)),
           h('p', null, 'Singapore sandbox, through the Airwallex CLI. None of it is Munia’s money.')),
         h('button.btn.small', { disabled: S.sandboxBusy || status.offline, onclick: () => loadSandbox(true) }, S.sandboxBusy ? h('span.spin') : null, S.sandboxBusy ? 'Reading' : 'Read again')),
-      h('div.grid2', null,
-        h('div.panel', null, h('h3.h3', null, 'Connection'), h('dl.kv.conn', null,
-          kv('Mode', stateEl(modeTone, modeWord)), kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
-          kv('Last live call', stamp(status.last_live)), kv('Snapshot saved', stamp(status.snapshot_at)), kv('Last error', status.error))),
-        h('div.panel.cardlist', null, h('h3', null, 'Created in this run', h('span', null, String(made.length))),
-          made.length ? h('div.tablewrap', null, table(['Kind', 'Airwallex ID', 'Created'],
-            made.map((o) => [o.kind, mono(o.awx_id), h('span.nowrap', null, stamp(o.created_at))])))
-            : h('p.small', null, 'Nothing yet. A staged invoice or an issued card lands here with its Airwallex ID.'),
-          kept ? h('p.small', null, `Reused from earlier runs: ${kept}.`) : null)),
 
-      h('section.section', null, h('h2', null, 'Test balances'),
-        h('p.take', null, 'Test funds that came with the sandbox. Never used in a forecast.'),
-        !sb ? h('p.small', null, S.sandboxBusy ? 'Reading the sandbox.' : 'Not read yet.')
-          : h('div.panel.pad0', null, funded.length
-            ? table(['Currency', { label: 'Available', r: true }, { label: 'Pending', r: true }, { label: 'Total', r: true }],
+      h('div.card.traps', null,
+        h('div.traps-head', null, h('span', null, 'Created in Airwallex in this run')),
+        made.length ? made.map((o) => h('div.made', null, h('b', null, o.kind === 'invoice' ? 'Invoice' : 'Card'), mono(o.awx_id), h('span.num', null, stamp(o.created_at))))
+          : h('p.none', null, status.offline ? 'A rehearsal creates nothing in Airwallex.' : 'Nothing yet. A staged invoice or an issued card lands here with its Airwallex ID.')),
+
+      h('div.card.traps', null,
+        h('div.traps-head', null, h('span', null, 'In the sandbox'), stateEl(usual[0], usual[1])),
+        records('invoices', 'Invoices', reads.invoices, ['Number', 'Customer', { label: 'Total', r: true }, 'Status'],
+          (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status],
+          [(i) => i.status === 'VOIDED', 'voided']),
+        records('cards', 'Cards', reads.cards, ['Card', 'Status', 'Airwallex ID'], (c) => [c.nick_name || c.brand || 'Card', c.card_status, mono(c.card_id)],
+          [(c) => c.card_status === 'CLOSED', 'closed']),
+        records('customers', 'Billing customers', reads.customers, ['Name', 'Currency', 'Airwallex ID'], (c) => [[c.name, ours(c.metadata)], c.default_billing_currency || '', mono(c.id)]),
+        records('cardholders', 'Cardholders', reads.cardholders, ['Email', 'Status', 'Type'], (c) => [c.email, c.status, c.type]),
+        records('products', 'Products', reads.products, ['Name', 'Airwallex ID'], (p) => [[p.name, ours(p.metadata)], mono(p.id)]),
+        records('beneficiaries', 'Beneficiaries', reads.beneficiaries, ['Account name', 'Bank country', 'Currency'], (b) => {
+          const bank = ((b.beneficiary || {}).bank_details) || {};
+          return [bank.account_name || b.nickname || '', bank.bank_country_code || '', bank.account_currency || ''];
+        }),
+        row('balances', 'Test balances', reads.balances && reads.balances.ok ? funded.length : null, fresh(reads.balances), () => [
+          h('p.take', null, 'Test funds that came with the sandbox. Never used in a forecast.'),
+          !reads.balances ? h('p.small', null, 'Not read yet.') : !reads.balances.ok ? h('p.small', null, `Balances could not be read. ${reads.balances.error || ''}`)
+            : funded.length ? table(['Currency', { label: 'Available', r: true }, { label: 'Pending', r: true }, { label: 'Total', r: true }],
               funded.map((b) => [b.currency, num(b.available_amount, 2), num(b.pending_amount, 2), num(b.total_amount, 2)]))
-            : h('p.small.pad', null, reads.balances && !reads.balances.ok ? `Balances could not be read. ${reads.balances.error || ''}` : `${balances.length} currency balances, all at zero.`)),
-        sb && funded.length ? h('p.small', null, `${balances.length - funded.length} other currencies are at zero. `,
-          h('button.cite', { onclick: () => openJson('Balances', reads.balances.command, reads.balances.data) }, 'JSON')) : null),
+              : h('p.small', null, `${balances.length} currency balances, all at zero.`),
+          reads.balances && reads.balances.ok ? h('p.small', null, funded.length ? `${balances.length - funded.length} other currencies are at zero. ` : null, json('Balances', reads.balances)) : null,
+        ])),
 
-      h('section.section', null, h('h2', null, 'Records in the sandbox'),
-        h('div.grid2', null,
-          panel('Invoices', reads.invoices, ['Number', 'Customer', { label: 'Total', r: true }, 'Status'],
-            (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status],
-            [(i) => i.status === 'VOIDED', 'voided']),
-          panel('Cards', reads.cards, ['Card', 'Status', 'Airwallex ID'], (c) => [c.nick_name || c.brand || 'Card', c.card_status, mono(c.card_id)],
-            [(c) => c.card_status === 'CLOSED', 'closed']),
-          panel('Billing customers', reads.customers, ['Name', 'Currency', 'Airwallex ID'], (c) => [[c.name, ours(c.metadata)], c.default_billing_currency || '', mono(c.id)]),
-          panel('Cardholders', reads.cardholders, ['Email', 'Status', 'Type'], (c) => [c.email, c.status, c.type]),
-          panel('Products', reads.products, ['Name', 'Airwallex ID'], (p) => [[p.name, ours(p.metadata)], mono(p.id)]),
-          panel('Beneficiaries', reads.beneficiaries, ['Account name', 'Bank country', 'Currency'], (b) => {
-            const bank = ((b.beneficiary || {}).bank_details) || {};
-            return [bank.account_name || b.nickname || '', bank.bank_country_code || '', bank.account_currency || ''];
-          }))),
-
-      sb && sb.side_apps && sb.side_apps.length ? h('section.section', null, h('h2', null, 'Add-ons'),
-        h('div.grid2', null, sb.side_apps.map(sideApp))) : null,
-
-      h('section.section', null, h('h2', null, 'CLI calls from this app'),
-        h('p.take', null, 'Every write and dry run, newest first. Card numbers, security codes and expiry dates are withheld.'),
-        calls.length ? h('div.panel.pad0.calls', null, h('div.tablewrap', null, table(['Time', 'Command', 'Mode', { label: 'Took', r: true }, ''],
-          calls.slice(0, 40).map((call) => [stamp(call.at), mono(call.command), call.ok ? call.mode : 'failed', seconds(call.ms),
-            h('button.cite', { onclick: () => openJson(call.command, call.request_id ? `request_id ${call.request_id}` : call.mode, { sent: call.payload, returned: call.response }) }, 'JSON')]))))
-          : h('p.small', null, 'No calls yet in this run.')),
-
-      h('section.section', null, h('h2', null, 'How this build works'),
-        h('div.panel', null, h('dl.how', null,
+      h('div.card.traps', null,
+        row('conn', 'Connection', null, null, () => h('dl.kv.conn', null,
+          kv('Organisation', who ? who.org_name : ''), kv('Account', mono(status.account)), kv('Environment', status.environment),
+          kv('Last live call', stamp(status.last_live)), kv('Snapshot saved', stamp(status.snapshot_at)), kv('Last error', status.error),
+          kv('Reused from earlier runs', kept))),
+        row('calls', 'CLI calls from this app', null, null, () => [
+          h('p.take', null, 'The latest writes and dry runs, newest first. Card numbers, security codes and expiry dates are withheld.'),
+          calls.length ? h('div.tablewrap', null, table(['Time', 'Command', 'Mode', { label: 'Took', r: true }, ''],
+            calls.slice(0, 40).map((call) => [stamp(call.at), mono(call.command), call.ok ? call.mode : 'failed', seconds(call.ms),
+              h('button.cite', { onclick: () => openJson(call.command, call.request_id ? `request_id ${call.request_id}` : call.mode, { sent: call.payload, returned: call.response }) }, 'JSON')])))
+            : h('p.small', null, 'No calls yet.'),
+        ]),
+        apps.length ? row('addons', 'Add-ons', null, stateEl(apps.some((app) => app.running) ? 'ready' : 'offline', `${apps.filter((app) => app.running).length} of ${apps.length} running`),
+          () => h('div.grid2', null, apps.map(sideApp))) : null,
+        row('how', 'How this build works', null, null, () => h('dl.how', null,
           h('dt', null, 'Figures'), h('dd', null, 'Calculated in code from the data pack, each with its row or page. No model produces a number.'),
           h('dt', null, 'Channel agent'), h('dd', null, 'Matched by rule in this build, so the same question gets the same answer.'),
           h('dt', null, 'Roles'), h('dd', null, 'Checked on the server for every action. The switcher stands in for single sign-on.'),
@@ -1495,35 +1500,46 @@
     APPROVED: ['ready', 'Approved'], BLOCKED_403: ['blocked', 'Blocked, 403'], HELD_BY_POLICY: ['held', 'Held by policy, 409'],
     HARD_GATE_REFUSAL: ['human', 'Refused, hard gate'], RECORDED: ['offline', 'Recorded'],
   };
+  const REFUSALS = ['BLOCKED_403', 'HELD_BY_POLICY', 'HARD_GATE_REFUSAL'];
+  // This run is every request since the last reset. Earlier runs stay in the log.
+  const thisRun = () => S.data.audit.filter((row) => row.epoch === S.data.epoch && row.action !== 'reset_demo_state');
 
   function viewAudit() {
     const d = S.data;
-    const filters = [['all', 'All'], ['refused', 'Refusals'], ['approved', 'Approvals']];
-    const keep = (row) => (S.auditFilter === 'all' ? true
-      : S.auditFilter === 'approved' ? row.decision === 'APPROVED'
-        : ['BLOCKED_403', 'HELD_BY_POLICY', 'HARD_GATE_REFUSAL'].includes(row.decision));
-    const rows = d.audit.filter(keep);
-    const label = (action) => d.permission_labels[action] || ({ reset_demo_state: 'Reset the demo run' }[action]) || String(action).replace(/_/g, ' ');
-    return h('div.view.audit', null,
-      h('div.view-head', null,
-        h('div', null, h('h1', null, 'Audit log'),
-          h('p', null, 'Append-only. The database rejects edits and deletes, and a reset keeps every row.')),
-        h('div.seg', { role: 'group', 'aria-label': 'Filter' }, filters.map(([key, text]) => h('button', {
-          'aria-pressed': String(S.auditFilter === key), onclick: () => { S.auditFilter = key; renderWork(); } }, text)))),
-      rows.length ? h('div.panel', null, h('div.tablewrap', null, table(
-        ['#', 'Time', 'Actor', 'Action', 'Decision and receipt', 'Rule and source'],
-        rows.map((row) => {
-          const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
-          return [
-            h('span.mono.id', null, row.id), h('span.num', null, stamp(row.at)), d.roles[row.actor_role] ? d.roles[row.actor_role].handle : row.actor_role,
-            [label(row.action), h('span.sub', null, row.subject)],
-            [stateEl(tone, word), row.detail ? h('span.sub', null, row.detail) : null,
-              row.airwallex_receipt_id ? h('span.sub.mono.awxid', { title: 'Airwallex record' }, row.airwallex_receipt_id) : null,
-              row.request_id ? h('span.sub.mono', { title: 'Airwallex request' }, 'request ' + row.request_id) : null],
-            [row.rule_cited || '', row.source_citation ? h('span.sub', null, row.source_citation) : null],
-          ];
-        }))))
-        : h('p.small', null, d.audit.length ? 'No rows match this filter.' : 'Nothing has been decided yet in this database. Try an approval as the CEO.'));
+    const run = thisRun();
+    const refused = run.filter((row) => REFUSALS.includes(row.decision));
+    const every = S.auditFilter === 'all';
+    const rows = every ? d.audit : S.auditFilter === 'refused' ? refused : run;
+    const refusedEver = d.audit.filter((row) => REFUSALS.includes(row.decision)).length;
+    const label = (action) => d.permission_labels[action] || ({ reset_demo_state: 'Reset the demo run', decision_brief: 'Get a second opinion' }[action]) || String(action).replace(/_/g, ' ');
+    const entry = (row) => {
+      const [tone, word] = DECISIONS[row.decision] || ['offline', row.decision];
+      const no = REFUSALS.includes(row.decision);
+      // An approval always says on its row whether anything reached Airwallex.
+      const proof = row.airwallex_receipt_id ? h('span.mono', null, row.airwallex_receipt_id)
+        : row.decision === 'APPROVED' ? String(row.detail || '').split('. ')[0].replace(/\.$/, '') : '';
+      return foldRow('audit', row.id, every ? 'log.wide' : 'log', [
+        h('span.n', null, row.id),
+        h('span.num', null, every ? stamp(row.at) : clock(row.at)),
+        h('span.who', null, d.roles[row.actor_role] ? d.roles[row.actor_role].handle : row.actor_role),
+        h('span.what', null, h('span.line', null, label(row.action), row.subject ? h('small', null, row.subject) : null), no && row.rule_cited ? h('span.why', null, row.rule_cited) : null),
+        stateEl(tone, word),
+        h('span.rcpt', null, proof),
+      ], () => h('dl.kv.wide', null,
+        kv('Subject', row.subject), kv('Rule', row.rule_cited), kv('Source', row.source_citation), kv('Detail', row.detail),
+        kv('Airwallex record', row.airwallex_receipt_id ? h('span.mono', null, row.airwallex_receipt_id) : ''),
+        kv('Airwallex request', row.request_id ? h('span.mono', null, row.request_id) : '')));
+    };
+    const seg = (key, text) => h('button', { 'aria-pressed': String(S.auditFilter === key), onclick: () => { S.auditFilter = key; renderWork(); } }, text);
+    return h('div.view', null,
+      h('header.hero', null,
+        h('h1', null, h('span.hero-n', null, every ? d.audit.length : run.length),
+          h('span', null, every ? `entries in all runs, ${refusedEver} refused` : `${run.length === 1 ? 'request' : 'requests'} in this run, ${refused.length} refused`)),
+        h('div.seg', { role: 'group', 'aria-label': 'Show' }, seg('run', 'This run'), seg('refused', 'Refused'), seg('all', 'Every run'))),
+      h('p.caveat', null, 'Append-only. The database rejects edits and deletes, and a reset keeps every row.'),
+      h('div.card.traps', null, rows.length ? rows.map(entry)
+        : h('p.none', null, S.auditFilter === 'refused' ? 'Nothing has been refused in this run yet. Try an approval as the CEO.'
+          : S.auditFilter === 'all' ? 'Nothing is in the log yet.' : 'Nothing has been decided in this run yet. Try an approval as the CEO.')));
   }
 
   // -------------------------------------------------------------- present
@@ -1561,12 +1577,13 @@
         h('button.btn', { onclick: () => openPresent(S.present + 1) }, 'What is real')));
     const close = () => {
       const made = (d.objects || []).filter((o) => o.kind === 'invoice' || o.kind === 'card').length;
-      const refused = d.audit.filter((row) => ['BLOCKED_403', 'HELD_BY_POLICY', 'HARD_GATE_REFUSAL'].includes(row.decision)).length;
+      const run = thisRun();
+      const refused = run.filter((row) => REFUSALS.includes(row.decision)).length;
       return h('div.slide', null,
         h('h1', null, 'The agent prepares and checks. People decide.'),
         h('div.trio', null,
           h('div', null, h('b', null, made), h('span', null, 'cards and invoices created in the Airwallex sandbox in this run')),
-          h('div', null, h('b', null, d.audit.length), h('span', null, 'requests in the audit log, each with its rule')),
+          h('div', null, h('b', null, run.length), h('span', null, 'requests in this run, each logged with its rule')),
           h('div', null, h('b', null, refused), h('span', null, 'of them refused: wrong role, policy hold, or money movement'))),
         h('div.under', null, h('span.state', null, h('span.mk.human'), 'Payouts and currency conversion are refused for every role.'),
           h('button.btn', { onclick: () => { S.present = null; renderPresent(); setTab('audit'); } }, 'Open the audit log')));
@@ -1735,10 +1752,11 @@
     { sec: 'Board', tab: 'board', title: 'The board view: trap 7',
       say: 'In less out for 30 days, then each currency, with held and unsigned amounts kept out of the net. No bank balance, because the data has none.' },
     { sec: 'Proof', tab: 'audit', title: 'The audit log',
-      say: 'Every request in this run: who asked, the rule, the decision and the receipt. Refusals are logged like approvals.' },
+      say: 'Every request in this run, refusals logged like approvals. A refusal keeps its rule in view, and any row opens to its source and receipt.' },
     { sec: 'Proof', tab: 'sandbox', title: () => (S.data.meta.awx.mode === 'live' ? 'The Airwallex sandbox, read back live' : 'The Airwallex sandbox, as last read'),
-      say: () => (S.data.meta.awx.mode === 'live' ? 'The records in Airwallex itself: the invoices and cards this run just created, read back through the CLI.'
-        : 'The sandbox is not reachable right now, so this is the last live read, with its time.') },
+      say: () => ({ live: 'The records in Airwallex itself: the invoices and cards this run just created, read back through the CLI.',
+        cached: 'The sandbox is not reachable right now, so this is the last live read, with its time.' }[S.data.meta.awx.mode]
+        || 'This is a rehearsal, so nothing was sent. The records are the last live read, with its time.') },
 
     { sec: 'Close', title: 'Close on why the agent sits in the channel',
       say: 'The agent works in the room where the team already talks. People approve on the spot, and one record holds it all.',

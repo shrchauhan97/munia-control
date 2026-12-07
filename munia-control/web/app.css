@@ -220,6 +220,8 @@ details[open] > summary::before { transform: rotate(45deg); }
 .queue { border-top: 1px solid var(--line-soft); }
 .proof { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; }
 .proof .evidence { display: contents; }
+/* A source with nothing to open is a quiet name, the size of the pills beside it. */
+.proof .muted { font-size: 13px; }
 .proof .push { flex: 1; }
 .more-btn { display: inline-flex; align-items: center; gap: 8px; height: 24px; margin-left: 8px; color: var(--ink-soft); font-size: 13.5px; font-weight: 500; white-space: nowrap; border-radius: 8px; transition: color 160ms var(--out); }
 .more-btn:hover, .more-btn[aria-expanded="true"] { color: var(--ink); }
@@ -241,7 +243,9 @@ details[open] > summary::before { transform: rotate(45deg); }
 .item .acts { display: flex; gap: 8px; justify-content: flex-end; min-width: 150px; }
 .item .strip { grid-column: 1 / -1; }
 
+.lanes { margin-top: 26px; }
 .lane { padding: 20px 24px 22px; margin-bottom: 14px; }
+.lane .main .cite { margin-left: 10px; }
 .lane > header { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
 .lane > header span:last-child { color: var(--ink-faint); font-weight: 400; font-size: 14px; }
 .lane .empty { color: var(--ink-soft); font-size: 14px; padding-top: 10px; }

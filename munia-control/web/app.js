@@ -420,9 +420,11 @@
     (item.more || []).forEach((action) => actions.push(actionButton(item, action, false)));
     if (!item.action && TRY[item.id]) actions.push(actionButton(item, TRY[item.id], false));
     const receipt = item.receipt;
+    // In the queue a row is one line: its name and source. The state says why, and the reason stays on hover and in the trap.
+    const queued = sourced === 'lane';
     return h('div.item', { id: 'item-' + item.id },
-      h('div.main', { title: [item.reason, item.sub].filter(Boolean).join(' ') || null }, h('b', null, item.title),
-        sourced === true && ['ready', 'done'].includes(item.lane) ? null
+      h('div.main', { title: [item.reason, item.sub].filter(Boolean).join(' ') || null }, h('b', null, item.title, queued ? citeEl(item.cite) : null),
+        queued || (sourced === true && ['ready', 'done'].includes(item.lane)) ? null
           : h('span', null, item.reason, sourced === true || !item.cite ? null : [' ', citeEl(item.cite)])),
       h('div.amt', null, item.amount ? [figure(money(item.amount.currency, item.amount.value)), item.amount.per ? h('small', null, 'a ' + item.amount.per) : null] : null),
       stateEl(item.lane, item.state),
@@ -443,11 +445,11 @@
       ['human', 'For a person', (i) => i.lane === 'human', 'Nothing is waiting on a person.'],
       ['done', 'Done in this run', (i) => i.lane === 'done', 'Nothing has been released in this run yet.'],
     ];
-    return h('div', null, groups.map(([tone, label, test, empty]) => {
+    return h('div.lanes', null, groups.map(([tone, label, test, empty]) => {
       const rows = d.items.filter(test);
       return h('section.lane.card', null,
         h('header', null, h('span.mk.' + tone), label, h('span', null, rows.length)),
-        rows.length ? rows.map(itemRow) : h('div.empty', null, empty));
+        rows.length ? rows.map((item) => itemRow(item, 'lane')) : h('div.empty', null, empty));
     }));
   }
 
@@ -1403,6 +1405,7 @@
     const share = (f) => all.filter((other) => other[1] === f[1]).length;
     const usual = all.reduce((best, f) => (share(f) > share(best) ? f : best));
     const fresh = (read) => { const f = freshOf(read); return f[1] === usual[1] ? null : stateEl(f[0], f[1]); };
+    const said = usual[1] === ({ live: 'Live', cached: `As read ${stamp(status.snapshot_at)}` }[status.mode]);
     const json = (title, read) => h('button.cite', { onclick: () => openJson(title, read.command, read.data) }, 'JSON');
     const row = (key, title, count, state, body) => foldRow('sandbox', key, 'rec',
       [h('span.what', null, title), h('span.end', null, state, count === null ? null : h('span.figure', null, count))], body);
@@ -1450,7 +1453,7 @@
           : h('p.none', null, status.offline ? 'A rehearsal creates nothing in Airwallex.' : 'Nothing yet. A staged invoice or an issued card lands here with its Airwallex ID.')),
 
       h('div.card.traps', null,
-        h('div.traps-head', null, h('span', null, 'In the sandbox'), stateEl(usual[0], usual[1])),
+        h('div.traps-head', null, h('span', null, 'In the sandbox'), said ? null : stateEl(usual[0], usual[1])),
         records('invoices', 'Invoices', reads.invoices, ['Number', 'Customer', { label: 'Total', r: true }, 'Status'],
           (i) => [[mono(i.number), ours(i.metadata)], (i.billing_customer || {}).name || '', money(i.currency, i.total_amount), i.status],
           [(i) => i.status === 'VOIDED', 'voided']),
@@ -1635,7 +1638,7 @@
       if (S.sheet.phase !== 'preview') return ['.sheet footer .btn.primary', 'Close when you have shown it'];
       if (S.sheet.preview.kind === 'attest' && !S.sheet.attested) return ['.sheet .attest', 'Tick the statement'];
       // A failed dry run leaves nothing to confirm.
-      if (!passed(S.sheet) && S.sheet.preview.dry_run && S.sheet.preview.dry_run.mode !== 'offline') return ['.sheet footer .btn:not(.primary)', 'The dry run did not pass. Cancel'];
+      if (!passed(S.sheet) && S.sheet.preview.dry_run && S.sheet.preview.dry_run.mode !== 'offline') return ['.sheet footer .btn:not(.primary)', 'Dry run did not pass. Cancel'];
       return ['.sheet footer .btn.primary', S.sheet.preview.confirm_label || 'Confirm'];
     }
     const action = itemOf(item).action || TRY[item];

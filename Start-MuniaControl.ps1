@@ -3,12 +3,13 @@ Starts the Munia Finance Control Center on http://localhost:8787.
 
   .\Start-MuniaControl.ps1                    Live Airwallex sandbox. Starts Docker Desktop if it is not running.
   .\Start-MuniaControl.ps1 -OfflineRehearsal  Never calls Airwallex. Reads come from the last live snapshot.
+  .\Start-MuniaControl.ps1 -Fresh             Starts a new run, as Reset does: closes what the last run made in the sandbox.
   .\Start-MuniaControl.ps1 -AddOns            Also starts the Coastline and Xero add-on (8765) and the board rehearsal (8772).
   .\Start-MuniaControl.ps1 -Stop              Stops the control center. With -AddOns, stops the add-ons too.
 
 Running it again with a different mode restarts the server in that mode.
 #>
-param([switch]$OfflineRehearsal, [switch]$AddOns, [switch]$NoBrowser, [switch]$Stop)
+param([switch]$OfflineRehearsal, [switch]$Fresh, [switch]$AddOns, [switch]$NoBrowser, [switch]$Stop)
 $ErrorActionPreference = 'Stop'
 $port = 8787
 $demoUrl = "http://localhost:$port"
@@ -112,6 +113,16 @@ switch ($health.awx.mode) {
         Write-Warning "Airwallex sandbox not reachable. Showing the snapshot of $($health.awx.snapshot_at). $($health.awx.error)"
         Write-Host 'If the sandbox login has expired, run .\airwallex.ps1 auth login and approve it in the browser.'
     }
+}
+
+if ($Fresh) {
+    # Not curl: Windows PowerShell strips the quotes from a native argument and can put a byte order mark before piped input.
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    $client.Headers['Content-Type'] = 'application/json'
+    try { $null = $client.UploadString("http://127.0.0.1:$port/api/action", '{"role": "presenter", "action": "reset"}') }
+    catch { throw 'The run could not be reset. Press Reset in the app.' }
+    Write-Host 'New run: the last one is cleared.'
 }
 
 if ($AddOns) {

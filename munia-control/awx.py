@@ -7,8 +7,10 @@ network drops. Writes are never replayed from the snapshot and never invented.
 """
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -16,7 +18,7 @@ import uuid
 
 IMAGE = "airwallex-interview-cli:0.5.2"
 VOLUME = "type=volume,src=airwallex-interview-sandbox-home,dst=/home/node"
-ACCOUNT = "acct_J0L3dTzeOJiBB6sBKOg64Q"
+ACCOUNT = os.environ.get("AWX_ACCOUNT_ID", "")
 READ_ACTIONS = {"get", "list", "get-current", "list-summaries", "whoami", "generate", "get-limits"}
 POST_READS = {"generate"}  # reads the API serves over POST, which the CLI only runs with --confirm
 FORBIDDEN = {("auth", "login"), ("auth", "logout"), ("transfers", "create"), ("conversions", "create"),
@@ -61,8 +63,9 @@ def redact(node, card_context=False):
 
 
 def docker_runner(argv, body, timeout):
-    """Default runner: one short-lived CLI container per call."""
-    full = ["docker", "run", "--rm", "-i", "--mount", VOLUME, IMAGE] + argv
+    """Default runner: native `airwallex` CLI on macOS/Linux when installed, else the Docker CLI container."""
+    local_bin = os.environ.get("AWX_CLI_BIN") or (shutil.which("airwallex") if os.name != "nt" else None)
+    full = [local_bin] + argv if local_bin else ["docker", "run", "--rm", "-i", "--mount", VOLUME, IMAGE] + argv
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if body is None:
         done = subprocess.run(full, capture_output=True, timeout=timeout, creationflags=flags, stdin=subprocess.DEVNULL)
@@ -75,6 +78,7 @@ class Airwallex:
     def __init__(self, cache_path, runner=None, offline=False, on_call=None):
         self.cache_path = Path(cache_path)
         self.runner = runner or docker_runner
+        self._account = ACCOUNT or ("acct_sandbox" if runner is not None else None)
         self.offline = offline
         self.on_call = on_call
         self.lock = threading.Lock()
@@ -84,6 +88,23 @@ class Airwallex:
             self.cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.cache = {"saved_at": None, "reads": {}}
+
+    def _resolve_account(self):
+        if self._account is not None:
+            return self._account
+        code, out, _ = self.runner(["--compact", "auth", "accounts"], None, 15)
+        if code == 0 and out.strip():
+            try:
+                items = json.loads(out).get("items") or []
+                chosen = next((a for a in items if a.get("name") == "Sandbox Business" and a.get("account_id")), None)
+                if not chosen and items:
+                    chosen = items[0]
+                if chosen and chosen.get("account_id"):
+                    self._account = chosen["account_id"]
+                    return self._account
+            except ValueError:
+                pass
+        return ""
 
     # ---------------------------------------------------------------- state
     def status(self):
@@ -98,7 +119,7 @@ class Airwallex:
         return {"mode": mode, "offline": self.offline, "last_live": self.last_live,
                 "snapshot_at": self.cache.get("saved_at"),
                 "error": (self.last_error or {}).get("message") if mode == "cached" else None,
-                "account": ACCOUNT, "environment": "Sandbox, Singapore"}
+                "account": self._account or "sandbox", "environment": "Sandbox, Singapore"}
 
     def _save_cache(self):
         self.cache["saved_at"] = now()
@@ -126,7 +147,9 @@ class Airwallex:
         for key, value in (flags or {}).items():
             argv += [key] if value is True else [key, str(value)]
         if account:
-            argv += ["--account-id", ACCOUNT]
+            acct = self._resolve_account()
+            if acct:
+                argv += ["--account-id", acct]
         payload = None
         if body is not None:
             argv.append("--data-stdin")

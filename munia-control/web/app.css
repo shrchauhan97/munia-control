@@ -597,14 +597,19 @@ ul.checks li.warn::before { background: var(--amber); }
 .slide .says { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 44px; padding-top: 28px; border-top: 1px solid var(--line-2); }
 .slide .says h3 { font-size: 15px; font-weight: 500; color: var(--ink-soft); margin-bottom: 8px; }
 .slide .says p { font-size: clamp(18px, 1.5vw, 23px); line-height: 1.36; letter-spacing: -0.012em; text-wrap: pretty; max-width: 34ch; }
-.slide.cover h1 { display: flex; align-items: flex-end; gap: 32px; max-width: none; }
-.slide.cover h1 > span:last-child { max-width: 11ch; padding-bottom: 0.06em; }
-.slide.cover .hero-n { font-size: clamp(150px, 19vw, 300px); }
-.slide .list { margin-top: 48px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; }
-.slide .list button { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 14px 0; border-top: 1px solid var(--line-2); font-size: 18px; font-weight: 500; letter-spacing: -0.012em; width: 100%; transition: color 160ms var(--out); }
-.slide .list button:hover { color: var(--accent-ink); }
-.slide .list .n { color: var(--ink-faint); font-size: 14px; font-weight: 400; }
-.slide .list .v { font-weight: 600; font-size: 17px; white-space: nowrap; }
+/* Before and after: one row per thing caught, and the same five tracks in every row and in the header. */
+.slide.shift h1 { max-width: none; font-size: clamp(28px, 2.8vw, 44px); }
+.slide.shift .under { margin-top: 20px; }
+.slide .shift-table { margin-top: 22px; }
+.slide .shift-table > * { display: grid; grid-template-columns: 28px minmax(0, 1.08fr) minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr); gap: 0 22px; align-items: baseline; width: 100%; text-align: left; }
+.slide .shift-head { padding-bottom: 9px; font-size: 13px; font-weight: 600; color: var(--ink-faint); }
+.slide .shift-table button { padding: 9px 0; border-top: 1px solid var(--line-2); font-size: 14.5px; line-height: 1.32; letter-spacing: -0.006em; transition: color 160ms var(--out); }
+.slide .shift-table button:hover b { color: var(--accent-ink); }
+.slide .shift-table .n { color: var(--ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.slide .shift-table b { display: block; font-weight: 600; }
+.slide .shift-table small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.slide .shift-table .was { color: var(--ink-soft); }
+.slide .shift-table .gain { font-weight: 600; color: var(--accent-ink); }
 .chain { display: flex; align-items: stretch; gap: 14px; margin-top: 52px; }
 .chain > div { flex: 1; min-width: 0; padding: 22px 24px 24px; border-radius: var(--r-card); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .chain > div.dark { background: var(--dark); border-color: var(--dark); color: #f5f4f1; }

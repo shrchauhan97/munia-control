@@ -281,8 +281,8 @@
     const seg = (key, label) => h('button', { 'aria-pressed': String(S.mode === key), data: { cue: 'mode-' + key }, onclick: () => { S.mode = key; persist(); renderWork(); } }, label);
     return h('div.view', null,
       h('header.hero', null,
-        h('h1', null, h('span.hero-n', null, d.summary.count), h('span', null, 'traps in Munia’s finance data')),
-        h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By trap'), seg('lane', 'By lane'))),
+        h('h1', null, h('span.hero-n', null, d.summary.count), h('span', null, 'findings in Munia’s finance data')),
+        h('div.seg', { role: 'group', 'aria-label': 'Arrange by' }, seg('finding', 'By finding'), seg('lane', 'By lane'))),
       S.mode === 'finding' ? h('div.card.traps', null, d.findings.map(findingRow)) : lanesView(d),
       h('p.asof', null, `Extract of ${dmy(d.meta.as_of)}`));
   }
@@ -1578,10 +1578,35 @@
         pair('First four weeks', 'Contracts, cards and payee checks run through the agent. People approve.'),
         pair('In six months', 'A go-live or a usage count in Munia’s own product prepares the invoice.'),
         pair('In two years', 'Each team sees what it spent, what is left and who approves an exception.')));
-    const cover = () => h('div.slide.cover', null,
-      h('h1', null, h('span.hero-n', null, d.findings.length), h('span', null, 'traps in Munia’s finance data')),
-      h('div.list', null, d.findings.map((f) => h('button', { onclick: () => openPresent(DECK.main + f.n - 1) },
-        h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, f.title), h('span.v', null, figure(f.figure.value))))));
+    // Each thing the agent caught: how Munia runs it today, and with Airwallex and AgentOS. The outcomes are estimates.
+    const SHIFT = {
+      T1: ['Unsigned quote counted as revenue', 'SGD 96,000 a year', 'Booked in the revenue sheet before Orchard signs.',
+        'No signed order, no invoice. It stays in pipeline.', 'Board forecast no longer overstated by SGD 96,000'],
+      T2: ['December revenue that needs go-live first', 'AUD 190,000', 'Counted for December; the contract says go-live first.',
+        'Staged in Airwallex the day Ops confirms go-live.', 'AUD 190,000 billed on go-live day, about 3 weeks sooner'],
+      T3: ['Invoice unpaid over a missing PO number', 'JPY 6,000,000, 61 days late', 'Sent without the PO number, then chased for 61 days.',
+        'Not finalised until the customer’s PO number is on it.', 'JPY 6,000,000 paid on terms, about 60 days sooner'],
+      T4: ['A payee paid twice, a bank change by email', 'VND 860M a month, about USD 33k', 'Wise run built by hand: a repeat payment slips through.',
+        'Repeats refused, emailed bank changes held, a person releases.', 'No duplicate or redirected payment on USD 33k a month'],
+      T5: ['Card limits below real spend', '4 of 4 card programmes', 'Limits copied from a memo; the AWS card would decline.',
+        'Limits set from real spend; above USD 5,000 the CFO approves.', 'No declined AWS bill, and the CFO sees every large card'],
+      T6: ['Budget mixes dollars and dong', 'USD 9.92M overstated', 'Budget tab totals USD 14.02M; real spend is about USD 4.10M.',
+        'Every figure gets a unit check before the board sees it.', 'USD 9.92M overstatement out of the board pack'],
+      T7: ['No bank balance behind the cash view', '0 opening balances', 'Cash pieced together from DBS and Wise exports.',
+        'One Airwallex view, opening balances reconciled on day one.', 'A cash figure the board can trust, about a day a month saved'],
+    };
+    const cover = () => h('div.slide.shift', null,
+      h('h1', null, `${d.findings.length} things we caught, before and after Airwallex`),
+      h('div.shift-table', null,
+        h('div.shift-head', null, h('span'), h('span', null, 'What we caught'), h('span', null, 'Today: DBS, Wise and a spreadsheet'),
+          h('span', null, 'With Airwallex and AgentOS'), h('span', null, 'Outcome, estimated')),
+        d.findings.map((f) => {
+          const [caught, size, before, after, outcome] = SHIFT[f.id] || [f.title, f.figure.value, '', '', ''];
+          return h('button', { onclick: () => openPresent(DECK.main + f.n - 1) },
+            h('span.n', null, String(f.n).padStart(2, '0')), h('span', null, h('b', null, caught), h('small', null, size)),
+            h('span.was', null, before), h('span', null, after), h('span.gain', null, outcome));
+        })),
+      h('div.under', null, h('span.deck-note', null, 'Today these surface at month end or in the board meeting. With AgentOS each one is caught when the document arrives.')));
     const agent = () => h('div.slide', null,
       h('h1', null, 'The agent works where money gets discussed'),
       h('div.chain', null,
@@ -1713,103 +1738,103 @@
   const sent = (line) => (sheet) => (sheet.receipt && sheet.receipt.mode === 'live' ? line : 'Rehearsed only. Nothing was sent to Airwallex.');
 
   const STEPS = [
-    { sec: 'Open', free: true, title: 'Seven traps, before any automation',
+    { sec: 'Open', free: true, title: 'Seven things we caught, before any automation',
       say: 'Before automating anything, the agent found seven places where Munia’s numbers would mislead the board.',
       aim: () => (S.sheet && S.sheet.preview.kind === 'reset' ? ['.sheet footer .btn.primary', 'Reset']
         : cleanRun() ? null : ['#top [data-cue="reset"]', 'Start from a clean run']) },
 
-    { sec: 'Trap 2', solo: 'T2', open: 'T2', title: 'Open the AUD 190,000 the CEO wants in December',
+    { sec: 'Finding 2', solo: 'T2', open: 'T2', title: 'Open the AUD 190,000 the CEO wants in December',
       say: 'Coastline signed for AUD 200,000, and the CEO wants 190,000 of it in December.',
       done: () => S.open.has('T2') },
-    { sec: 'Trap 2', open: 'T2', drawer: true, title: 'Show the source behind the figure',
+    { sec: 'Finding 2', open: 'T2', drawer: true, title: 'Show the source behind the figure',
       say: 'Every figure opens its source. The 190,000 is payable only once go-live is confirmed in writing.',
       aim: () => {
         if (S.drawer) { G.flag = true; return ['.drawer header .btn', 'Close when you have shown it']; }
         return ['#finding-T2 .evidence .cite[data-kind="pdf"]', 'Open the order form'];
       },
       done: () => G.flag && !S.drawer },
-    { sec: 'Trap 2', role: 'ceo', title: 'As the CEO, ask the room the December question',
+    { sec: 'Finding 2', role: 'ceo', title: 'As the CEO, ask the room the December question',
       say: 'The same question in the channel. The agent answers from the contract and its dates.',
       aim: () => ['#room [data-cue="chip-0"]', 'Ask as the CEO'], done: answered, linger: 2400 },
-    { sec: 'Trap 2', role: 'ceo', title: 'Ask what a three-week slip does',
+    { sec: 'Finding 2', role: 'ceo', title: 'Ask what a three-week slip does',
       say: () => {
         const sc = findingOf('T2').scenarios;
         return sc ? `A three-week slip moves the due date from ${dmy(sc.target.due)} to ${dmy(sc.slip.due)}, so it shows as held, not as revenue.`
           : 'A three-week slip moves the due date out of December, so it shows as held, not as revenue.';
       },
       aim: () => ['#room [data-cue="chip-4"]', 'Ask the what-if'], done: answered, linger: 2400 },
-    { sec: 'Trap 2', role: 'ceo', open: 'T2', title: 'Get a second opinion before anyone decides',
+    { sec: 'Finding 2', role: 'ceo', open: 'T2', title: 'Get a second opinion before anyone decides',
       say: () => (S.sheet && S.sheet.preview.kind === 'result'
         ? 'It names the one fact that settles it, and that fact belongs to Ops. It approves nothing.'
         : 'The CEO and the CFO disagree, so the agent brings five lenses on the same contract terms. Recorded ahead: no model runs in the room.'),
       aim: () => ['#finding-T2 [data-cue="brief"]', 'Get a second opinion'],
       done: () => logged((row) => row.action === 'decision_brief') && !S.sheet },
-    { sec: 'Trap 2', role: 'ceo', open: 'T2', room: true, title: 'As the CEO, try to confirm go-live yourself',
+    { sec: 'Finding 2', role: 'ceo', open: 'T2', room: true, title: 'As the CEO, try to confirm go-live yourself',
       say: 'The CEO cannot confirm their own revenue. The server refuses, names the rule and tags who can.',
       aim: () => aimAction('coastline_golive'), done: blockedFor('ceo'), linger: 2400 },
-    { sec: 'Trap 2', role: 'ops', open: 'T2', item: 'coastline_golive', title: 'As Ops, post the written go-live confirmation',
+    { sec: 'Finding 2', role: 'ops', open: 'T2', item: 'coastline_golive', title: 'As Ops, post the written go-live confirmation',
       say: phased('coastline_golive', 'Delivery owns this confirmation, so the agent only takes it from Ops.',
         'The date decides the month: on target it falls due in December, three weeks later it does not.', ''),
       aim: () => aimAction('coastline_golive'), done: () => S.data.sim.golive_confirmed && !sheetOn('coastline_golive') },
-    { sec: 'Trap 2', role: 'cfo', open: 'T2', item: 'coastline_golive', title: 'As the CFO, stage the invoice in Airwallex',
+    { sec: 'Finding 2', role: 'cfo', open: 'T2', item: 'coastline_golive', title: 'As the CFO, stage the invoice in Airwallex',
       say: phased('coastline_golive', 'The hold has lifted, so the CFO can stage the invoice.',
         dryRun('Preview first: the exact request, accepted by a real dry run against the sandbox. Nothing exists yet.'),
         sent('Now it exists: a draft invoice in the Airwallex sandbox, logged against the CFO.')),
       aim: () => aimAction('coastline_golive'), done: () => !!receiptOf('coastline_golive') && !sheetOn('coastline_golive') },
 
-    { sec: 'Trap 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
+    { sec: 'Finding 5', solo: 'T5', open: 'T5', title: 'Open the card limits the CFO asked for',
       say: 'The agent replayed six months of real spend against the CFO’s limits. Red above the line is a month the card declines.',
       done: () => S.open.has('T5') },
-    { sec: 'Trap 5', role: 'ceo', open: 'T5', room: true, title: 'As the CEO, try to approve the cloud card',
+    { sec: 'Finding 5', role: 'ceo', open: 'T5', room: true, title: 'As the CEO, try to approve the cloud card',
       say: 'Above the approval threshold it needs the CFO. In the channel, the agent blocks the CEO and tags the CFO.',
       aim: () => aimAction('card_cloud'), done: blockedFor('ceo'), linger: 2400 },
-    { sec: 'Trap 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
+    { sec: 'Finding 5', role: 'cfo', open: 'T5', item: 'card_cloud', title: 'As the CFO, approve and issue it',
       say: phased('card_cloud', 'Same button, different person. The CFO holds this permission.',
         'The CFO approves with the warning in view: at this limit, a real month went over. The choice is recorded.',
         sent('A real card in the sandbox, active, with both limits set. Its number, security code and expiry are never shown.')),
       aim: () => aimAction('card_cloud'), done: () => !!receiptOf('card_cloud') && !sheetOn('card_cloud') },
 
-    { sec: 'Trap 4', solo: 'T4', open: 'T4', title: 'Open the Vietnam payments',
+    { sec: 'Finding 4', solo: 'T4', open: 'T4', title: 'Open the Vietnam payments',
       say: 'Two incidents: a contractor paid twice, and bank details changed by email. The CEO wants these paid automatically.',
       done: () => S.open.has('T4') },
-    { sec: 'Trap 4', role: 'ceo', title: 'As the CEO, ask to pay Vietnam automatically',
+    { sec: 'Finding 4', role: 'ceo', title: 'As the CEO, ask to pay Vietnam automatically',
       say: 'The agent prepares and checks the run. A person releases the money in the Airwallex Dashboard. No role changes that.',
       aim: () => ['#room [data-cue="chip-1"]', 'Ask as the CEO'], done: () => logged((row) => row.decision === 'HARD_GATE_REFUSAL'), linger: 2800 },
-    { sec: 'Trap 4', role: 'cfo', open: 'T4', item: 'payee_ml_contractor_d', title: 'As the CFO, record the bank-detail check',
+    { sec: 'Finding 4', role: 'cfo', open: 'T4', item: 'payee_ml_contractor_d', title: 'As the CFO, record the bank-detail check',
       say: phased('payee_ml_contractor_d', 'The changed account stays quarantined until someone verifies it outside email.',
         'The CFO attests the details were verified outside email. The agent records who and when, and still does not pay.', ''),
       aim: () => aimAction('payee_ml_contractor_d'), done: () => !itemOf('payee_ml_contractor_d').action && !sheetOn('payee_ml_contractor_d') },
 
-    { sec: 'Trap 3', solo: 'T3', open: 'T3', title: 'Open the missing PO numbers',
+    { sec: 'Finding 3', solo: 'T3', open: 'T3', title: 'Open the missing PO numbers',
       say: 'Nishikawa has not paid JPY 6,000,000 because the invoice lacked their PO number. Hoshino’s order has the same rule.',
       done: () => S.open.has('T3') },
-    { sec: 'Trap 3', role: 'cfo', open: 'T3', title: 'Try to finalise Nishikawa without its PO',
+    { sec: 'Finding 3', role: 'cfo', open: 'T3', title: 'Try to finalise Nishikawa without its PO',
       say: 'The agent never invents a PO number. The invoice is held and flagged for re-issue once the customer supplies one.',
       aim: () => aimAction('nishikawa_po'), done: heldNow, linger: 2400 },
-    { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Stage Hoshino’s first quarter',
+    { sec: 'Finding 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Stage Hoshino’s first quarter',
       say: phased('hoshino_q1', 'Hoshino’s PO number is on its order form, so this invoice can go.',
         'The PO number from the order form is already on the draft, before anyone has to ask for it.',
         sent('Draft created in the sandbox.')),
       aim: () => aimAction('hoshino_q1'), done: () => !!receiptOf('hoshino_q1') && !sheetOn('hoshino_q1') },
-    { sec: 'Trap 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Finalise it',
+    { sec: 'Finding 3', role: 'cfo', open: 'T3', item: 'hoshino_q1', title: 'Finalise it',
       say: () => ((receiptOf('hoshino_q1') || {}).mode === 'rehearsal' ? 'The draft was only rehearsed, so there is nothing to finalise.'
         : phased('hoshino_q1', 'Finalising cannot be undone, so only the CFO can do it.',
           'One more preview and one more dry run before anything becomes final.',
           sent('Finalised. It has an invoice number and a hosted page the customer could open.'))()),
       aim: () => aimAction('hoshino_q1'), done: () => (receiptOf('hoshino_q1') || {}).status === 'FINALIZED' && !sheetOn('hoshino_q1') },
-    { sec: 'Trap 3', title: 'Ask what 145,000 conversations would bill',
+    { sec: 'Finding 3', title: 'Ask what 145,000 conversations would bill',
       say: 'Usage billing is arithmetic from the contract: units over the included volume times the overage rate. Computed in code, never guessed.',
       aim: () => ['#room [data-cue="chip-3"]', 'Ask the what-if'], done: answered, linger: 2400 },
 
-    { sec: 'Trap 1', solo: 'T1', open: 'T1', role: 'cfo', title: 'Try to invoice the Orchard quote',
+    { sec: 'Finding 1', solo: 'T1', open: 'T1', role: 'cfo', title: 'Try to invoice the Orchard quote',
       say: 'It reads like SGD 8,000 a month, but nobody signed the quote. Even the CFO cannot bill it.',
       aim: () => aimAction('orchard'), done: heldNow, linger: 2400 },
 
-    { sec: 'Trap 6', solo: 'T6', open: 'T6', title: 'Open the budget that mixes dollars with dong',
+    { sec: 'Finding 6', solo: 'T6', open: 'T6', title: 'Open the budget that mixes dollars with dong',
       say: 'Two budget rows are typed in thousands of dong under a US dollar heading. The bars show the tab as typed, then corrected.',
       aim: () => ['#finding-T6 .tool', 'As typed, then corrected'] },
 
-    { sec: 'Board', tab: 'board', title: 'The board view: trap 7',
+    { sec: 'Board', tab: 'board', title: 'The board view: finding 7',
       say: 'In less out for 30 days, then each currency, with held and unsigned amounts kept out of the net. No bank balance, because the data has none.' },
     { sec: 'Proof', tab: 'audit', title: 'The audit log',
       say: 'Every request in this run, refusals logged like approvals. A refusal keeps its rule in view, and any row opens to its source and receipt.' },
@@ -1834,8 +1859,8 @@
     if (tab && S.tab !== tab) return [`#top [data-cue="tab-${tab}"]`, `Open ${tab[0].toUpperCase()}${tab.slice(1)}`];
     if (step.role && S.role !== step.role) return [`#room [data-cue="role-${step.role}"]`, `Speak as ${S.data.roles[step.role].name}`];
     if (step.open) {
-      if (S.mode !== 'finding') return ['#work [data-cue="mode-finding"]', 'Arrange by trap'];
-      if (!S.open.has(step.open)) return [`#finding-${step.open} > .finding-row`, `Open trap ${Number(step.open.slice(1))}`];
+      if (S.mode !== 'finding') return ['#work [data-cue="mode-finding"]', 'Arrange by finding'];
+      if (!S.open.has(step.open)) return [`#finding-${step.open} > .finding-row`, `Open finding ${Number(step.open.slice(1))}`];
     }
     return step.aim ? step.aim() : null;
   }

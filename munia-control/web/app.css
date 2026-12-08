@@ -245,16 +245,17 @@ details[open] > summary::before { transform: rotate(45deg); }
 
 .lanes { margin-top: 26px; }
 .lane { padding: 20px 24px 22px; margin-bottom: 14px; }
-/* Queue rows share fixed tracks, so the source, amount, state and button sit at the same place in every row and every card. */
-.lane .item { grid-template-columns: minmax(0, 1fr) 128px 180px 190px; align-items: baseline; }
+/* Queue rows share fixed tracks, so the source, amount, state and button sit at the same place in every row, by lane and by trap. */
+.lane .item, .queue .item { grid-template-columns: minmax(0, 1fr) 128px 180px 190px; align-items: baseline; }
 .lane .item .main b { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .lane .main .cite { margin-left: auto; flex: none; }
-.lane .item .acts { flex-wrap: wrap; }
-.lane .item .acts .btn { flex: 1 1 100%; }
-/* The row's baseline comes from the words: a state's label, not its dot, and a busy button's label, not its spinner. */
-.lane .item .state { align-items: baseline; }
-.lane .item .state .mk { align-self: center; }
-.lane .item .acts .spin { margin-bottom: 2.2px; }
+.lane .item .acts, .queue .item .acts { flex-wrap: wrap; }
+.lane .item .acts .btn, .queue .item .acts .btn { flex: 1 1 100%; min-width: 0; }
+/* The row's baseline comes from the words: a state's label, not its dot. An empty first item holds each button's baseline, so the spinner a busy button shows moves nothing, and the button keeps its width. */
+.lane .item .state, .queue .item .state { align-items: baseline; }
+.lane .item .state .mk, .queue .item .state .mk { align-self: center; }
+.lane .item .acts .btn::before, .queue .item .acts .btn::before { content: "\200b"; margin-right: -8px; }
+.lane .item .acts .spin, .queue .item .acts .spin { flex: none; }
 .lane > header { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
 .lane > header span:last-child { color: var(--ink-faint); font-weight: 400; font-size: 14px; }
 .lane .empty { color: var(--ink-soft); font-size: 14px; padding-top: 10px; }
